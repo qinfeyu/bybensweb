@@ -43,6 +43,15 @@ export function formatOrderShortSummary(items: any[]): string {
   }).join(", ");
 }
 
+const ECOTRACK_PRODUIT_MAX_LENGTH = 250;
+
+export function formatEcotrackProduit(items: any[]): string {
+  const summary = formatOrderShortSummary(items);
+  if (summary.length <= ECOTRACK_PRODUIT_MAX_LENGTH) return summary;
+  const count = Array.isArray(items) ? items.length : 0;
+  return `Pack (${count} article${count === 1 ? '' : 's'})`;
+}
+
 interface OrdersPageProps {
   orders: Order[];
   inventoryItems: InventoryItem[];
@@ -280,7 +289,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
         montant: Number(order.total || 0),
         type: 1, 
         reference: order.id,
-        produit: formatOrderShortSummary(order.items || []),
+        produit: formatEcotrackProduit(order.items || []),
         boutique: "Ben's Supplements",
         stop_desk: (order.delivery_type === 'desk' || (order as any).deliveryType === 'desk' || String(order.delivery_type || '').includes('desk')) ? 1 : 0
       };

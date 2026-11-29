@@ -218,6 +218,12 @@ async function handlePost(req, res) {
       return res.status(400).json({ success: false, error: "Missing required Ecotrack fields." });
     }
 
+    // EcoTrack rejects overly long produit values. The panel sends a detailed
+    // "Pack (X articles)" fallback; clamp here too for any other caller.
+    if (String(payload.produit || '').length > 250) {
+      payload.produit = "Pack";
+    }
+
     if (!ECOTRACK_API_TOKEN) {
       return res.status(500).json({ success: false, error: "ECOTRACK_API_TOKEN is not configured on the server." });
     }
