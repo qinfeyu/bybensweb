@@ -2102,11 +2102,15 @@ setGiftConfig(config);
     return { subtotal: newSubtotal, total: newTotal };
   };
 
-  const handleAddPosOrder = async (orderData: { items: any[]; subtotal: number; total: number; firstName: string; phone: string; paymentStatus?: 'paid' | 'unpaid' }) => {
+  const handleAddPosOrder = async (orderData: { items: any[]; subtotal: number; total: number; firstName: string; phone: string; address?: string; wilaya?: string; commune?: string; paymentStatus?: 'paid' | 'unpaid' }) => {
     const id = `POS-${Date.now()}`;
     const isUnpaid = orderData.paymentStatus === 'unpaid';
 
     const nameParts = (orderData.firstName || 'POS').trim().split(/\s+/).filter(Boolean);
+    const address = (orderData.address || '').trim();
+    const wilaya = (orderData.wilaya || '').trim();
+    const commune = (orderData.commune || '').trim();
+    const hasCustomerAddress = !!(address || wilaya || commune);
 
     const newOrder: Order = {
       id,
@@ -2114,9 +2118,9 @@ setGiftConfig(config);
       firstName: nameParts[0] || 'POS',
       lastName: nameParts.length > 1 ? nameParts.slice(1).join(' ') : '',
       phone: orderData.phone || '0000000000',
-      address: 'Store Pickup',
-      wilaya: 'Alger',
-      commune: 'Alger',
+      address: hasCustomerAddress ? (address || 'Store Pickup') : 'Store Pickup',
+      wilaya: hasCustomerAddress ? (wilaya || 'Alger') : 'Alger',
+      commune: hasCustomerAddress ? (commune || 'Alger') : 'Alger',
       deliveryType: 'store',
       deliveryCost: 0,
       items: orderData.items || [],
@@ -3108,6 +3112,9 @@ setGiftConfig(config);
                     total: data.totalAmount,
                     firstName: data.customerName,
                     phone: data.customerPhone,
+                    address: data.address,
+                    wilaya: data.wilaya,
+                    commune: data.commune,
                     paymentStatus: data.paymentStatus
                   });
                 }}

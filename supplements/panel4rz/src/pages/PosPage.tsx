@@ -20,6 +20,9 @@ interface PosPageProps {
     cart: PosCartItem[];
     customerName: string;
     customerPhone: string;
+    address?: string;
+    wilaya?: string;
+    commune?: string;
     discount: number;
     subtotal: number;
     totalAmount: number;
@@ -59,6 +62,7 @@ export const PosPage: React.FC<PosPageProps> = ({
   const [cart, setCart] = useState<PosCartItem[]>([]);
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
+  const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
   const [discount, setDiscount] = useState<number>(0);
   const [custSearchQuery, setCustSearchQuery] = useState('');
   const [isCustDropdownOpen, setIsCustDropdownOpen] = useState(false);
@@ -258,6 +262,32 @@ export const PosPage: React.FC<PosPageProps> = ({
 
   const [paymentStatus, setPaymentStatus] = useState<'paid' | 'unpaid'>('paid');
 
+  const normalizePhone = (p?: string) => (p || '').replace(/\D/g, '').replace(/^(213|00213)/, '0');
+
+  const resolveCustomerAddress = () => {
+    const cName = customerName.trim();
+    const cPhone = normalizePhone(customerPhone);
+    const bySelection = selectedCustomer;
+    const byPhone = cPhone ? allCustomersList.find(c => normalizePhone(c.phone) === cPhone) : null;
+    const byName = !byPhone && cName
+      ? allCustomersList.find(c => {
+          const fullName = (c.name || `${c.first_name || ''} ${c.last_name || ''}`.trim()).trim().toLowerCase();
+          return fullName && fullName === cName.toLowerCase();
+        })
+      : null;
+    const matched = bySelection || byPhone || byName;
+    if (matched && (matched.address || matched.wilaya || matched.commune)) {
+      return {
+        address: (matched.address || '').trim(),
+        wilaya: (matched.wilaya || '').trim(),
+        commune: (matched.commune || '').trim(),
+      };
+    }
+    return undefined;
+  };
+
+  const resolvedAddress = resolveCustomerAddress();
+
   const handleCheckout = async () => {
     if (!cart.length) {
       showToast("Cart is empty!", "error");
@@ -274,6 +304,7 @@ export const PosPage: React.FC<PosPageProps> = ({
         cart: currentCart,
         customerName: cName,
         customerPhone: cPhone,
+        ...(resolvedAddress ? resolvedAddress : {}),
         discount,
         subtotal,
         totalAmount,
@@ -295,6 +326,8 @@ export const PosPage: React.FC<PosPageProps> = ({
       setCart([]);
       setCustomerName('');
       setCustomerPhone('');
+      setSelectedCustomer(null);
+      setCustSearchQuery('');
       setDiscount(0);
       setPaymentStatus('paid');
       if (paymentStatus === 'unpaid') {
@@ -538,6 +571,7 @@ export const PosPage: React.FC<PosPageProps> = ({
                   onClick={() => {
                     setCustomerName('Walk-in Customer');
                     setCustomerPhone('0000000000');
+                    setSelectedCustomer(null);
                     setCustSearchQuery('Walk-in Customer');
                     setIsCustDropdownOpen(false);
                   }}
@@ -578,6 +612,7 @@ export const PosPage: React.FC<PosPageProps> = ({
                         onClick={() => {
                           setCustomerName(nameStr);
                           setCustomerPhone(c.phone || '');
+                          setSelectedCustomer(c);
                           setCustSearchQuery(nameStr);
                           setIsCustDropdownOpen(false);
                         }}
@@ -616,7 +651,7 @@ export const PosPage: React.FC<PosPageProps> = ({
                 type="text"
                 placeholder="Walk-in Customer"
                 value={customerName}
-                onChange={(e) => setCustomerName(e.target.value)}
+                onChange={(e) => { setCustomerName(e.target.value); setSelectedCustomer(null); }}
                 className="w-full mt-1 bg-slate-50 border border-slate-200 rounded-xl p-2 text-xs"
               />
             </div>
@@ -626,11 +661,18 @@ export const PosPage: React.FC<PosPageProps> = ({
                 type="text"
                 placeholder="0550000000"
                 value={customerPhone}
-                onChange={(e) => setCustomerPhone(e.target.value)}
+                onChange={(e) => { setCustomerPhone(e.target.value); setSelectedCustomer(null); }}
                 className="w-full mt-1 bg-slate-50 border border-slate-200 rounded-xl p-2 text-xs"
               />
             </div>
           </div>
+
+          {resolvedAddress && (
+            <div className="text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-2">
+              <span className="font-semibold text-slate-700">📍 Saved address:</span>{' '}
+              {[resolvedAddress.wilaya, resolvedAddress.commune, resolvedAddress.address].filter(Boolean).join(' — ') || 'Store Pickup'}
+            </div>
+          )}
 
           {/* Payment Status Selector */}
           <div className="space-y-1">
