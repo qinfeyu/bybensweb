@@ -464,15 +464,21 @@ export default function App() {
       const mergedPreItemMap = new Map<string, any>();
       localPreItems.forEach(i => { if (i && i.id) mergedPreItemMap.set(i.id, i); });
       cloudPreItems.forEach(i => {
-        if (i && i.id) {
-          const existingLocal = mergedPreItemMap.get(i.id);
-          const uPrice = existingLocal?.unit_price || existingLocal?.price || 0;
-          mergedPreItemMap.set(i.id, {
-            ...i,
-            unit_price: uPrice,
-            price: uPrice
-          });
-        }
+        if (!i || !i.id) return;
+        const local: any = mergedPreItemMap.get(i.id);
+        // Cloud is authoritative for money + fulfillment. Local only fills gaps
+        // left by rows written before pre_order_items.unit_price was persisted.
+        const cloudPrice = Number(i.unit_price) || Number(i.price) || 0;
+        const uPrice = cloudPrice || Number(local?.unit_price || local?.price) || 0;
+        const fulfilledQty = Math.max(0, Number(i.fulfilled_qty) || 0);
+        const fulfilledValue = Math.max(0, Number(i.fulfilled_value) || 0);
+        mergedPreItemMap.set(i.id, {
+          ...i,
+          unit_price: uPrice,
+          price: uPrice,
+          fulfilled_qty: fulfilledQty,
+          fulfilled_value: fulfilledValue
+        });
       });
 
       const finalPreItems = Array.from(mergedPreItemMap.values()).map(item => {
@@ -1923,9 +1929,12 @@ setGiftConfig(config);
     let budgetReverted = false;
 
     if (existing && existing.status !== newStatus) {
+      // A Pre-Order row mirrors a pre-order whose stock was reserved when the
+      // pre-order was created — its own delete/toggle path owns that stock.
+      const stockOwnedByPreorder = existing.source === 'Pre-Order';
       // Stock management: restore stock if canceled, deduct stock if un-canceled
       if (newStatus === 'canceled' && existing.status !== 'canceled') {
-        await adjustInventoryAndProductStock(existing.items || [], +1);
+        if (!stockOwnedByPreorder) await adjustInventoryAndProductStock(existing.items || [], +1);
         
         // Revert budget if the order had payments logged
         const currentPaid = Number(existing.paid_amount) || 0;
@@ -1938,7 +1947,7 @@ setGiftConfig(config);
           budgetReverted = true;
         }
       } else if (existing.status === 'canceled' && newStatus !== 'canceled') {
-        await adjustInventoryAndProductStock(existing.items || [], -1);
+        if (!stockOwnedByPreorder) await adjustInventoryAndProductStock(existing.items || [], -1);
       }
     }
 
@@ -1965,7 +1974,7 @@ setGiftConfig(config);
   const handleDeleteOrder = async (orderId: string) => {
     const existing = orders.find(o => o.id === orderId);
     if (existing) {
-      if (existing.status !== 'canceled') {
+      if (existing.status !== 'canceled' && existing.source !== 'Pre-Order') {
         await adjustInventoryAndProductStock(existing.items || [], +1);
       }
 
@@ -2038,9 +2047,10 @@ setGiftConfig(config);
       }
     });
 
-    // Stock: canceled orders already released stock; edits only matter for active ones
+    // Stock: canceled orders already released stock; edits only matter for active ones.
+    // Pre-Order rows never move stock here — the pre-order owns its reservation.
     let stockSynced = true;
-    if (existing.status !== 'canceled') {
+    if (existing.status !== 'canceled' && existing.source !== 'Pre-Order') {
       if (restore.length > 0) stockSynced = (await adjustInventoryAndProductStock(restore, +1)) && stockSynced;
       if (deduct.length > 0) stockSynced = (await adjustInventoryAndProductStock(deduct, -1)) && stockSynced;
     }
@@ -2261,17 +2271,68 @@ setGiftConfig(config);
   };
 
   // ── PREORDER MUTATIONS ──
-  const createOrSyncOrderFromPreorder = async (pre: PreOrder, items: any[]) => {
-    const orderId = `ORD-PRE-${pre.id}`;
-    let totalAmt = pre.total_amount || 0;
+  // Per-line fulfillment helpers. A pre-order line holds `qty` ordered units, of
+  // which `fulfilled_qty` have been handed over, for a total of `fulfilled_value`
+  // DZD already credited to the DZD budget.
+  const preorderItemQty = (it: any) => Math.max(1, Number(it?.qty) || 1);
+  const preorderItemFulfilledQty = (it: any) => {
+    const qty = preorderItemQty(it);
+    const raw = Number(it?.fulfilled_qty ?? it?.fulfilledQty) || 0;
+    return Math.min(qty, Math.max(0, raw));
+  };
+  const preorderItemFulfilledValue = (it: any) => {
+    const explicit = Number(it?.fulfilled_value ?? it?.fulfilledValue);
+    if (Number.isFinite(explicit) && explicit > 0) return explicit;
+    const qty = preorderItemFulfilledQty(it);
+    if (qty <= 0) return 0;
+    return qty * (Number(it?.unit_price || it?.price) || 0);
+  };
+  const preorderCollectedTotal = (items: any[]) =>
+    items.reduce((sum, it) => sum + preorderItemFulfilledValue(it), 0);
+
+  const upsertPreorderOrderRow = async (orderFromPre: Order) => {
+    try {
+      await supabase.from('orders').upsert({
+        id: orderFromPre.id,
+        source: orderFromPre.source,
+        first_name: orderFromPre.firstName,
+        last_name: orderFromPre.lastName,
+        phone: orderFromPre.phone,
+        address: orderFromPre.address,
+        wilaya: orderFromPre.wilaya,
+        commune: orderFromPre.commune,
+        delivery_type: orderFromPre.deliveryType,
+        delivery_cost: orderFromPre.deliveryCost,
+        items: orderFromPre.items,
+        subtotal: orderFromPre.subtotal,
+        total: orderFromPre.total,
+        status: orderFromPre.status,
+        payment_status: orderFromPre.payment_status,
+        paid_amount: orderFromPre.paid_amount,
+        created_at: orderFromPre.date
+      }, { onConflict: 'id' });
+    } catch(e) {}
+
+    setOrders(prev => {
+      const idx = prev.findIndex(o => o.id === orderFromPre.id);
+      if (idx >= 0) {
+        const next = [...prev];
+        next[idx] = orderFromPre;
+        return next;
+      }
+      return [orderFromPre, ...prev];
+    });
+  };
+
+  // Itemless pre-orders (legacy) keep the old all-or-nothing behaviour.
+  const createLegacyPreorderOrder = async (pre: PreOrder, items: any[]) => {
     const itemsForPre = items.filter(i => i.pre_order_id === pre.id);
+    const totalAmt = Number(pre.total_amount) || itemsForPre.reduce(
+      (sum, i) => sum + (Number(i.unit_price || i.price || 0) * (Number(i.qty) || 1)), 0
+    );
 
-    if (!totalAmt && itemsForPre.length > 0) {
-      totalAmt = itemsForPre.reduce((sum, i) => sum + (Number(i.unit_price || i.price || 0) * (Number(i.qty) || 1)), 0);
-    }
-
-    const orderFromPre: Order = {
-      id: orderId,
+    await upsertPreorderOrderRow({
+      id: `ORD-PRE-${pre.id}`,
       source: 'Pre-Order',
       firstName: pre.customer_name || 'Pre-Order Customer',
       lastName: '',
@@ -2293,38 +2354,104 @@ setGiftConfig(config);
       total: totalAmt,
       status: 'delivered',
       payment_status: 'paid',
+      paid_amount: totalAmt,
+      date: pre.date || new Date().toISOString()
+    });
+  };
+
+  // Builds the Orders row mirrored from a pre-order: only the lines already
+  // handed over are included, so a partial delivery shows up as a `shipping`
+  // order whose total is exactly the money collected so far.
+  const buildPreorderOrder = (pre: PreOrder, items: any[]): Order | null => {
+    const lines = items
+      .map(it => ({ it, qty: preorderItemFulfilledQty(it) }))
+      .filter(x => x.qty > 0);
+
+    if (lines.length === 0) return null;
+
+    const totalAmt = Math.round(lines.reduce((sum, x) => sum + preorderItemFulfilledValue(x.it), 0));
+    const allDone = items.length > 0 && items.every(it => preorderItemFulfilledQty(it) >= preorderItemQty(it));
+
+    return {
+      id: `ORD-PRE-${pre.id}`,
+      source: 'Pre-Order',
+      firstName: pre.customer_name || 'Pre-Order Customer',
+      lastName: '',
+      phone: pre.customer_phone || '',
+      address: pre.notes || 'Fulfilled Pre-Order',
+      wilaya: 'Alger',
+      commune: 'Alger',
+      deliveryType: 'store',
+      deliveryCost: 0,
+      items: lines.map(({ it, qty }) => {
+        const value = preorderItemFulfilledValue(it);
+        return {
+          productId: it.product_id,
+          name: it.product_name,
+          variant: it.variant,
+          flavor: it.flavor,
+          qty,
+          price: Math.round((value / qty) * 100) / 100
+        };
+      }),
+      subtotal: totalAmt,
+      total: totalAmt,
+      status: allDone ? 'delivered' : 'shipping',
+      payment_status: 'paid',
+      paid_amount: totalAmt,
       date: pre.date || new Date().toISOString()
     };
+  };
 
+  const syncPreorderOrder = async (pre: PreOrder, itemsOverride?: any[]) => {
+    const itemsForPre = (itemsOverride || preorderItems).filter(i => i.pre_order_id === pre.id);
+    const orderFromPre = buildPreorderOrder(pre, itemsForPre);
+    if (!orderFromPre) {
+      await removeOrderForPreorder(pre.id);
+      return;
+    }
+    await upsertPreorderOrderRow(orderFromPre);
+  };
+
+  // Writes line rows with their fulfillment columns. Falls back to the legacy
+  // payload if the fulfillment migration has not been applied yet, so the
+  // Pre-Orders tab keeps working instead of silently losing every line.
+  const persistPreorderItems = async (preId: string, items: any[]): Promise<boolean> => {
+    if (!items || items.length === 0) return true;
+
+    const fullRows = items.map(it => ({
+      id: it.id,
+      pre_order_id: it.pre_order_id || preId,
+      product_id: it.product_id || '',
+      product_name: it.product_name || '',
+      variant: it.variant || null,
+      flavor: it.flavor || null,
+      qty: Number(it.qty) || 1,
+      unit_price: Number(it.unit_price ?? it.price) || 0,
+      fulfilled_qty: Number(it.fulfilled_qty) || 0,
+      fulfilled_value: Number(it.fulfilled_value) || 0,
+      fulfilled_at: it.fulfilled_at || null
+    }));
+
+    let error: any = null;
     try {
-      await supabase.from('orders').upsert({
-        id: orderFromPre.id,
-        source: orderFromPre.source,
-        first_name: orderFromPre.firstName,
-        last_name: orderFromPre.lastName,
-        phone: orderFromPre.phone,
-        address: orderFromPre.address,
-        wilaya: orderFromPre.wilaya,
-        commune: orderFromPre.commune,
-        delivery_type: orderFromPre.deliveryType,
-        delivery_cost: orderFromPre.deliveryCost,
-        items: orderFromPre.items,
-        subtotal: orderFromPre.subtotal,
-        total: orderFromPre.total,
-        status: orderFromPre.status,
-        created_at: orderFromPre.date
-      }, { onConflict: 'id' });
-    } catch(e) {}
+      const res = await supabase.from('pre_order_items').upsert(fullRows, { onConflict: 'id' });
+      error = res?.error || null;
+    } catch(e: any) {
+      error = e;
+    }
 
-    setOrders(prev => {
-      const idx = prev.findIndex(o => o.id === orderId);
-      if (idx >= 0) {
-        const next = [...prev];
-        next[idx] = orderFromPre;
-        return next;
-      }
-      return [orderFromPre, ...prev];
-    });
+    if (!error) return true;
+
+    console.warn("pre_order_items fulfillment columns unavailable — run sql/pre_order_items_fulfillment.sql:", error?.message || error);
+    try {
+      const legacyRows = fullRows.map(({ unit_price, fulfilled_qty, fulfilled_value, fulfilled_at, ...rest }) => rest);
+      const res = await supabase.from('pre_order_items').upsert(legacyRows, { onConflict: 'id' });
+      if (res?.error) console.warn("pre_order_items save notice:", res.error.message || res.error);
+    } catch(e: any) {
+      console.warn("pre_order_items save notice:", e?.message || e);
+    }
+    return false;
   };
 
   const removeOrderForPreorder = async (preorderId: string) => {
@@ -2338,53 +2465,97 @@ setGiftConfig(config);
   const handleSavePreorder = async (preorderData: Partial<PreOrder>, items: any[]) => {
     const preId = preorderData.id || `PRE-${Date.now()}`;
     const existing = preorders.find(p => p.id === preId);
-
-    const newPreorder: PreOrder = {
-      id: preId,
-      customer_name: preorderData.customer_name || 'Customer',
-      customer_phone: preorderData.customer_phone || '',
-      notes: preorderData.notes || '',
-      status: preorderData.status || 'pending',
-      total_amount: Number(preorderData.total_amount) || 0,
-      date: preorderData.date || new Date().toISOString()
-    };
+    const existingItems = preorderItems.filter(i => i.pre_order_id === preId);
+    const existingById = new Map(existingItems.map(i => [String(i.id || ''), i]));
+    const requestedStatus: PreOrder['status'] = preorderData.status || 'pending';
 
     const newItems = items.map(itm => {
-      const uPrice = Number(itm.unit_price || itm.price || 0);
+      const id = itm.id || `pre_item_${Date.now()}_${Math.random().toString(36).substr(2, 4)}`;
+      const prev: any = existingById.get(String(id)) || {};
+      const qty = Math.max(1, Number(itm.qty) || 1);
+      const uPrice = Number(itm.unit_price ?? itm.price ?? prev.unit_price ?? prev.price) || 0;
+
+      let fulfilledQty = Math.min(qty, Math.max(0, Number(itm.fulfilled_qty ?? prev.fulfilled_qty) || 0));
+      let fulfilledValue = Math.max(0, Number(itm.fulfilled_value ?? prev.fulfilled_value) || 0);
+
+      // The modal Status dropdown is still the "whole pre-order" switch.
+      const wasFulfilled = existing?.status === 'fulfilled';
+      const wasCancelled = existing?.status === 'cancelled';
+      if (requestedStatus === 'fulfilled') {
+        // Fulfil whatever is still outstanding; never re-price money already
+        // collected in earlier batches (fulfilled_value stays exact).
+        if (!wasFulfilled) {
+          fulfilledValue = Math.round(fulfilledValue + Math.max(0, qty - fulfilledQty) * uPrice);
+          fulfilledQty = qty;
+        } else if (fulfilledQty > 0 && fulfilledValue <= 0) {
+          fulfilledValue = Math.round(uPrice * fulfilledQty);
+        }
+      } else if (requestedStatus === 'cancelled') {
+        fulfilledQty = 0;
+        fulfilledValue = 0;
+      } else if (requestedStatus === 'pending' && (wasFulfilled || wasCancelled)) {
+        // Explicit reopen: drop the fulfillment and refund via the budget delta.
+        fulfilledQty = 0;
+        fulfilledValue = 0;
+      } else if (fulfilledQty > 0 && fulfilledValue <= 0) {
+        fulfilledValue = Math.round(uPrice * fulfilledQty);
+      }
+
       return {
-        id: itm.id || `pre_item_${Date.now()}_${Math.random().toString(36).substr(2, 4)}`,
+        ...prev,
+        id,
         pre_order_id: preId,
-        product_id: itm.product_id || itm.productId || '',
-        product_name: itm.product_name || itm.name || '',
+        product_id: itm.product_id || itm.productId || prev.product_id || '',
+        product_name: itm.product_name || itm.name || prev.product_name || '',
         variant: itm.variant || null,
         flavor: itm.flavor || null,
-        qty: Number(itm.qty) || 1,
+        qty,
         unit_price: uPrice,
-        price: uPrice
+        price: uPrice,
+        fulfilled_qty: fulfilledQty,
+        fulfilled_value: fulfilledValue,
+        fulfilled_at: fulfilledQty > 0 ? (prev.fulfilled_at || new Date().toISOString()) : null
       };
     });
 
+    const totalAmount = newItems.length > 0
+      ? newItems.reduce((sum, i) => sum + (Number(i.unit_price) || 0) * (Number(i.qty) || 1), 0)
+      : Number(preorderData.total_amount) || 0;
+
+    let status: PreOrder['status'] = requestedStatus;
+    if (requestedStatus === 'pending' && newItems.length > 0 &&
+        newItems.every(i => Number(i.fulfilled_qty) >= Number(i.qty))) {
+      status = 'fulfilled';
+    }
+
+    const newPreorder: PreOrder = {
+      id: preId,
+      customer_name: preorderData.customer_name || existing?.customer_name || 'Customer',
+      customer_phone: preorderData.customer_phone ?? existing?.customer_phone ?? '',
+      notes: preorderData.notes ?? existing?.notes ?? '',
+      status,
+      total_amount: Math.round(totalAmount),
+      date: existing?.date || preorderData.date || new Date().toISOString()
+    };
+
     // Deduct stock for new preorders, or adjust for edits
-    if (!existing) {
+    const oldItemRows = existingItems;
+    if (existing) {
+      await adjustInventoryAndProductStock(oldItemRows, +1);
       await adjustInventoryAndProductStock(newItems, -1);
     } else {
-      const oldItems = preorderItems.filter(i => i.pre_order_id === preId);
-      await adjustInventoryAndProductStock(oldItems, +1);
       await adjustInventoryAndProductStock(newItems, -1);
     }
 
-    // Sync budget & orders table if fulfilled
-    if (newPreorder.total_amount > 0 || newItems.length > 0) {
-      if (newPreorder.status === 'fulfilled' && (!existing || existing.status !== 'fulfilled')) {
-        await adjustDzdBudget(+newPreorder.total_amount);
-        await createOrSyncOrderFromPreorder(newPreorder, newItems);
-      } else if (existing && existing.status === 'fulfilled' && newPreorder.status !== 'fulfilled') {
-        await adjustDzdBudget(-existing.total_amount);
-        await removeOrderForPreorder(newPreorder.id);
-      } else if (newPreorder.status === 'fulfilled') {
-        await createOrSyncOrderFromPreorder(newPreorder, newItems);
-      }
-    }
+    // Budget follows the money actually collected, not the ordered total.
+    const oldCollected = newItems.length === 0
+      ? (existing?.status === 'fulfilled' ? Math.round(Number(existing.total_amount) || 0) : 0)
+      : Math.round(preorderCollectedTotal(oldItemRows));
+    const newCollected = newItems.length === 0
+      ? (status === 'fulfilled' ? Math.round(totalAmount) : 0)
+      : Math.round(preorderCollectedTotal(newItems));
+    const budgetDelta = newCollected - oldCollected;
+    if (budgetDelta !== 0) await adjustDzdBudget(budgetDelta);
 
     setPreorders(prev => {
       const idx = prev.findIndex(p => p.id === preId);
@@ -2404,6 +2575,7 @@ setGiftConfig(config);
       return next;
     });
 
+    let persisted = true;
     try {
       const { error: preErr } = await supabase.from('pre_orders').upsert({
         id: newPreorder.id,
@@ -2417,81 +2589,280 @@ setGiftConfig(config);
 
       if (preErr) console.warn("pre_orders save notice:", preErr.message || preErr);
 
-      await supabase.from('pre_order_items').delete().eq('pre_order_id', preId);
-      if (newItems.length > 0) {
-        const dbItems = newItems.map(item => ({
-          id: item.id,
-          pre_order_id: item.pre_order_id,
-          product_id: item.product_id,
-          product_name: item.product_name,
-          variant: item.variant || null,
-          flavor: item.flavor || null,
-          qty: item.qty
-        }));
-        const { error: itemErr } = await supabase.from('pre_order_items').insert(dbItems);
-        if (itemErr) console.warn("pre_order_items save notice:", itemErr.message || itemErr);
+      // Keep item ids stable so per-line fulfillment survives edits; only the
+      // rows the user removed are deleted.
+      const keptIds = new Set(newItems.map(i => String(i.id)));
+      const removedIds = existingItems
+        .filter(i => i.id && !keptIds.has(String(i.id)))
+        .map(i => i.id as string);
+      if (removedIds.length > 0) {
+        await supabase.from('pre_order_items').delete().in('id', removedIds);
       }
+      persisted = await persistPreorderItems(preId, newItems);
     } catch(e: any) {
       console.warn("handleSavePreorder notice:", e.message || e);
     }
 
-    showToast(`✓ Pre-order #${preId} saved successfully!`);
+    // Mirror the fulfilled part into the Orders tab.
+    if (newItems.length === 0) {
+      if (status === 'fulfilled') await createLegacyPreorderOrder(newPreorder, []);
+      else await removeOrderForPreorder(preId);
+    } else {
+      await syncPreorderOrder(newPreorder, newItems);
+    }
+
+    if (!persisted && newItems.some(i => Number(i.fulfilled_qty) > 0)) {
+      showToast('⚠️ Pre-order saved, but fulfillment could not be stored — run sql/pre_order_items_fulfillment.sql in Supabase.', 'error');
+    } else {
+      showToast(`✓ Pre-order #${preId} saved successfully!`);
+    }
+  };
+
+  // Fulfills (part of) one line at the price it was actually sold at and credits
+  // that amount straight to the DZD budget.
+  const handleFulfillPreorderItem = async (
+    preorderId: string,
+    item: any,
+    fulfillQty: number,
+    soldPrice: number
+  ): Promise<{ ok: boolean; item?: any; collected?: number; autoFulfilled?: boolean }> => {
+    const pre = preorders.find(p => p.id === preorderId);
+    const itemId = String(item?.id || '');
+    const stored: any = preorderItems.find(i => String(i.id) === itemId) || null;
+
+    if (!pre || !itemId || !stored) {
+      showToast('Save the pre-order first, then fulfill its lines.', 'error');
+      return { ok: false };
+    }
+
+    const lineQty = Math.max(1, Number(item.qty ?? stored.qty) || 1);
+    const alreadyQty = preorderItemFulfilledQty(stored);
+    const alreadyValue = preorderItemFulfilledValue(stored);
+    const price = Math.max(0, Number(soldPrice) || 0);
+    const remaining = Math.max(0, lineQty - alreadyQty);
+    const qtyToFulfill = Math.min(remaining, Math.max(0, Math.floor(Number(fulfillQty) || 0)));
+
+    if (qtyToFulfill <= 0) {
+      showToast('Nothing left to fulfill on this line.', 'error');
+      return { ok: false };
+    }
+    if (price <= 0) {
+      showToast('Enter the price you sold this line for first.', 'error');
+      return { ok: false };
+    }
+
+    const delta = Math.round(price * qtyToFulfill);
+    const nowIso = new Date().toISOString();
+    const updatedItem = {
+      ...stored,
+      product_id: item.product_id ?? stored.product_id ?? '',
+      product_name: item.product_name ?? stored.product_name ?? '',
+      variant: item.variant ?? stored.variant ?? null,
+      flavor: item.flavor ?? stored.flavor ?? null,
+      qty: lineQty,
+      unit_price: price,
+      price,
+      fulfilled_qty: alreadyQty + qtyToFulfill,
+      fulfilled_value: Math.round(alreadyValue + delta),
+      fulfilled_at: nowIso
+    };
+
+    const persistedOk = await persistPreorderItems(preorderId, [updatedItem]);
+    if (!persistedOk) {
+      showToast('✗ Fulfillment not saved — run sql/pre_order_items_fulfillment.sql in Supabase, then retry.', 'error');
+      return { ok: false };
+    }
+
+    await adjustDzdBudget(+delta);
+
+    const siblings = preorderItems.filter(i => i.pre_order_id === preorderId && String(i.id) !== itemId);
+    const nextItems = [...siblings, updatedItem];
+    const allDone = nextItems.length > 0 &&
+      nextItems.every(i => preorderItemFulfilledQty(i) >= preorderItemQty(i));
+
+    let nextPre: PreOrder = pre;
+    if (allDone && pre.status !== 'fulfilled' && pre.status !== 'cancelled') {
+      nextPre = { ...pre, status: 'fulfilled' };
+      try {
+        await supabase.from('pre_orders').update({ status: 'fulfilled' }).eq('id', preorderId);
+      } catch(e) {}
+      setPreorders(prev => {
+        const next = prev.map(p => p.id === preorderId ? { ...p, status: 'fulfilled' as const } : p);
+        safeSetLocalStorage('bb_preorders_cache', JSON.stringify(next));
+        return next;
+      });
+    }
+
+    setPreorderItems(prev => {
+      const next = prev.map(i => String(i.id) === itemId ? updatedItem : i);
+      safeSetLocalStorage('bb_preorder_items_cache', JSON.stringify(next));
+      return next;
+    });
+
+    await syncPreorderOrder(nextPre, nextItems);
+
+    showToast(`✓ ${qtyToFulfill} × ${updatedItem.product_name || 'line'} fulfilled — +${delta.toLocaleString()} DA to DZD budget`);
+    return { ok: true, item: updatedItem, collected: delta, autoFulfilled: nextPre.status === 'fulfilled' };
+  };
+
+  // Undoes a line's fulfillment and pulls its collected amount back out of the budget.
+  const handleUnfulfillPreorderItem = async (preorderId: string, itemId: string): Promise<boolean> => {
+    const pre = preorders.find(p => p.id === preorderId);
+    const stored: any = preorderItems.find(i => String(i.id) === String(itemId));
+    if (!pre || !stored) return false;
+
+    const collected = Math.round(preorderItemFulfilledValue(stored));
+    if (preorderItemFulfilledQty(stored) <= 0 && collected <= 0) return false;
+
+    const updatedItem = { ...stored, fulfilled_qty: 0, fulfilled_value: 0, fulfilled_at: null };
+    const persistedOk = await persistPreorderItems(preorderId, [updatedItem]);
+    if (!persistedOk) {
+      showToast('✗ Could not save the unfulfillment — check the Supabase migration.', 'error');
+      return false;
+    }
+
+    if (collected > 0) await adjustDzdBudget(-collected);
+
+    const nextItems = preorderItems.map(i => String(i.id) === String(itemId) ? updatedItem : i);
+
+    let nextPre: PreOrder = pre;
+    if (pre.status === 'fulfilled') {
+      nextPre = { ...pre, status: 'pending' };
+      try {
+        await supabase.from('pre_orders').update({ status: 'pending' }).eq('id', preorderId);
+      } catch(e) {}
+      setPreorders(prev => {
+        const next = prev.map(p => p.id === preorderId ? { ...p, status: 'pending' as const } : p);
+        safeSetLocalStorage('bb_preorders_cache', JSON.stringify(next));
+        return next;
+      });
+    }
+
+    setPreorderItems(prev => {
+      const next = prev.map(i => String(i.id) === String(itemId) ? updatedItem : i);
+      safeSetLocalStorage('bb_preorder_items_cache', JSON.stringify(next));
+      return next;
+    });
+
+    await syncPreorderOrder(nextPre, nextItems);
+
+    showToast(`✓ Line unfulfilled — ${collected.toLocaleString()} DA removed from DZD budget`);
+    return true;
   };
 
   const handleTogglePreorderStatus = async (preorderId: string, currentStatus: PreOrder['status']) => {
-    const nextStatus: PreOrder['status'] = currentStatus === 'fulfilled' ? 'pending' : 'fulfilled';
     const targetPre = preorders.find(p => p.id === preorderId);
-    let totalAmt = targetPre?.total_amount || 0;
+    if (!targetPre) return;
+    const itemsForPre = preorderItems.filter(i => i.pre_order_id === preorderId);
 
-    if (!totalAmt) {
-      const itemsForPre = preorderItems.filter(i => i.pre_order_id === preorderId);
-      totalAmt = itemsForPre.reduce((sum, i) => sum + (Number(i.unit_price || i.price || 0) * (Number(i.qty) || 1)), 0);
-    }
-
-    if (totalAmt > 0) {
-      if (currentStatus !== 'fulfilled') {
-        await adjustDzdBudget(+totalAmt);
-      } else {
-        await adjustDzdBudget(-totalAmt);
+    // ── Reopen: pull every fulfilled line (and its money) back ──
+    if (currentStatus === 'fulfilled') {
+      const collected = Math.round(preorderCollectedTotal(itemsForPre)) ||
+        (itemsForPre.length === 0 ? Math.round(Number(targetPre.total_amount) || 0) : 0);
+      const nextItems = itemsForPre.map(i => ({ ...i, fulfilled_qty: 0, fulfilled_value: 0, fulfilled_at: null }));
+      if (nextItems.length > 0 && !(await persistPreorderItems(preorderId, nextItems))) {
+        showToast('✗ Could not reopen — run sql/pre_order_items_fulfillment.sql in Supabase, then retry.', 'error');
+        return;
       }
-    }
+      if (collected > 0) await adjustDzdBudget(-collected);
 
-    if (nextStatus === 'fulfilled' && targetPre) {
-      await createOrSyncOrderFromPreorder({ ...targetPre, status: 'fulfilled' }, preorderItems);
-    } else {
+      try {
+        await supabase.from('pre_orders').update({ status: 'pending' }).eq('id', preorderId);
+      } catch(e) {}
+      setPreorders(prev => {
+        const next = prev.map(p => p.id === preorderId ? { ...p, status: 'pending' as const } : p);
+        safeSetLocalStorage('bb_preorders_cache', JSON.stringify(next));
+        return next;
+      });
+      setPreorderItems(prev => {
+        const next = prev.map(i => i.pre_order_id === preorderId ? { ...i, fulfilled_qty: 0, fulfilled_value: 0, fulfilled_at: undefined } : i);
+        safeSetLocalStorage('bb_preorder_items_cache', JSON.stringify(next));
+        return next;
+      });
       await removeOrderForPreorder(preorderId);
+      showToast(`✓ Pre-order reopened — ${collected.toLocaleString()} DA removed from DZD budget`);
+      return;
     }
 
+    // ── Itemless legacy pre-order: keep the old all-or-nothing behaviour ──
+    if (itemsForPre.length === 0) {
+      const legacyTotal = Math.round(Number(targetPre.total_amount) || 0);
+      if (legacyTotal > 0) await adjustDzdBudget(+legacyTotal);
+      try {
+        await supabase.from('pre_orders').update({ status: 'fulfilled' }).eq('id', preorderId);
+      } catch(e) {}
+      const nextPre: PreOrder = { ...targetPre, status: 'fulfilled' };
+      setPreorders(prev => {
+        const next = prev.map(p => p.id === preorderId ? { ...p, status: 'fulfilled' as const } : p);
+        safeSetLocalStorage('bb_preorders_cache', JSON.stringify(next));
+        return next;
+      });
+      await createLegacyPreorderOrder(nextPre, []);
+      showToast(`✓ Pre-order fulfilled — +${legacyTotal.toLocaleString()} DA to DZD budget`);
+      return;
+    }
+
+    // ── Fulfill whatever is still outstanding, at each line's sold price ──
+    const nextItems = itemsForPre.map(i => {
+      const qty = preorderItemQty(i);
+      const price = Number(i.unit_price || i.price) || 0;
+      const alreadyQty = preorderItemFulfilledQty(i);
+      if (alreadyQty >= qty) return i;
+      return {
+        ...i,
+        unit_price: price,
+        price,
+        fulfilled_qty: qty,
+        fulfilled_value: Math.round(preorderItemFulfilledValue(i) + (qty - alreadyQty) * price),
+        fulfilled_at: new Date().toISOString()
+      };
+    });
+    const delta = Math.round(preorderCollectedTotal(nextItems) - preorderCollectedTotal(itemsForPre));
+
+    if (!(await persistPreorderItems(preorderId, nextItems))) {
+      showToast('✗ Fulfillment not saved — run sql/pre_order_items_fulfillment.sql in Supabase, then retry.', 'error');
+      return;
+    }
+    if (delta > 0) await adjustDzdBudget(+delta);
+
+    const nextPre: PreOrder = { ...targetPre, status: 'fulfilled' };
     try {
-      await supabase.from('pre_orders').update({ status: nextStatus }).eq('id', preorderId);
+      await supabase.from('pre_orders').update({ status: 'fulfilled' }).eq('id', preorderId);
     } catch(e) {}
 
     setPreorders(prev => {
-      const next = prev.map(p => p.id === preorderId ? { ...p, status: nextStatus } : p);
+      const next = prev.map(p => p.id === preorderId ? { ...p, status: 'fulfilled' as const } : p);
       safeSetLocalStorage('bb_preorders_cache', JSON.stringify(next));
       return next;
     });
-    showToast(`✓ Pre-order status changed to ${nextStatus}${nextStatus === 'fulfilled' ? ` (${totalAmt.toLocaleString()} DA added to Orders & Budget)` : ''}`);
+    setPreorderItems(prev => {
+      const next = prev.map(i => i.pre_order_id === preorderId ? (nextItems.find(n => n.id === i.id) || i) : i);
+      safeSetLocalStorage('bb_preorder_items_cache', JSON.stringify(next));
+      return next;
+    });
+
+    await syncPreorderOrder(nextPre, nextItems);
+    showToast(`✓ Pre-order fulfilled — +${delta.toLocaleString()} DA to DZD budget`);
   };
 
   const handleDeletePreorder = async (preorderId: string) => {
     const targetPre = preorders.find(p => p.id === preorderId);
-    if (targetPre && targetPre.status === 'fulfilled') {
-      let totalAmt = targetPre.total_amount || 0;
-      if (!totalAmt) {
-        const itemsForPre = preorderItems.filter(i => i.pre_order_id === preorderId);
-        totalAmt = itemsForPre.reduce((sum, i) => sum + (Number(i.unit_price || i.price || 0) * (Number(i.qty) || 1)), 0);
-      }
-      if (totalAmt > 0) {
-        await adjustDzdBudget(-totalAmt);
-      }
-      await removeOrderForPreorder(preorderId);
-    }
-
-    // Restore reserved stock
     const itemsForPre = preorderItems.filter(i => i.pre_order_id === preorderId);
-    if (itemsForPre.length > 0) {
-      await adjustInventoryAndProductStock(itemsForPre, +1);
+
+    // Refund only what was actually collected for this pre-order.
+    let collected = Math.round(preorderCollectedTotal(itemsForPre));
+    if (itemsForPre.length === 0 && targetPre?.status === 'fulfilled') {
+      collected += Math.round(Number(targetPre.total_amount) || 0);
+    }
+    if (collected > 0) await adjustDzdBudget(-collected);
+    await removeOrderForPreorder(preorderId);
+
+    // Only the unfulfilled remainder is still reserved — fulfilled units are sold.
+    const remainingItems = itemsForPre
+      .map(i => ({ ...i, qty: Math.max(0, preorderItemQty(i) - preorderItemFulfilledQty(i)) }))
+      .filter(i => i.qty > 0);
+    if (remainingItems.length > 0) {
+      await adjustInventoryAndProductStock(remainingItems, +1);
     }
 
     try {
@@ -3095,6 +3466,8 @@ setGiftConfig(config);
                 onToggleStatus={handleTogglePreorderStatus}
                 onDeletePreorder={handleDeletePreorder}
                 onSavePreorder={handleSavePreorder}
+                onFulfillItem={handleFulfillPreorderItem}
+                onUnfulfillItem={handleUnfulfillPreorderItem}
                 defaultEurRate={eurRate}
               />
             )}

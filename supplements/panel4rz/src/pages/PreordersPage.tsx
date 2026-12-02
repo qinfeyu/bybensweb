@@ -16,6 +16,7 @@ import {
   PackageCheck,
   Plus,
   Check,
+  RotateCcw,
   User
 } from 'lucide-react';
 
@@ -28,6 +29,32 @@ function parseField(val: any): any[] {
   } catch (_) {
     return [];
   }
+}
+
+/** Ordered units on a pre-order line (always >= 1). */
+function lineQty(it: any): number {
+  return Math.max(1, Number(it?.qty) || 1);
+}
+
+/** Units already handed over on a pre-order line, clamped to the ordered qty. */
+function lineFulfilledQty(it: any): number {
+  return Math.min(lineQty(it), Math.max(0, Number(it?.fulfilled_qty ?? it?.fulfilledQty) || 0));
+}
+
+/** DZD already credited to the budget for a pre-order line. */
+function lineFulfilledValue(it: any): number {
+  const explicit = Number(it?.fulfilled_value ?? it?.fulfilledValue);
+  if (Number.isFinite(explicit) && explicit > 0) return explicit;
+  const qty = lineFulfilledQty(it);
+  if (qty <= 0) return 0;
+  return qty * (Number(it?.unit_price || it?.price) || 0);
+}
+
+interface FulfillItemResult {
+  ok: boolean;
+  item?: any;
+  collected?: number;
+  autoFulfilled?: boolean;
 }
 
 interface PreorderItemSearchInputProps {
@@ -185,13 +212,27 @@ const PreorderItemSearchInput: React.FC<PreorderItemSearchInputProps> = ({
 };
 
 interface PreorderItemRow {
+  id?: string;
   product_id: string;
   product_name: string;
   variant: string;
   flavor: string;
   qty: number;
   unit_price: number;
+  fulfilled_qty: number;
+  fulfilled_value: number;
 }
+
+const emptyItemRow = (): PreorderItemRow => ({
+  product_id: '',
+  product_name: '',
+  variant: '',
+  flavor: '',
+  qty: 1,
+  unit_price: 0,
+  fulfilled_qty: 0,
+  fulfilled_value: 0
+});
 
 interface PreordersPageProps {
   preorders: PreOrder[];
@@ -202,6 +243,10 @@ interface PreordersPageProps {
   onToggleStatus: (id: string, currentStatus: PreOrder['status']) => Promise<void>;
   onDeletePreorder: (id: string) => Promise<void>;
   onSavePreorder?: (preorderData: Partial<PreOrder>, items: PreorderItemRow[]) => Promise<void>;
+  /** Fulfil `fulfillQty` units of one line at `soldPrice`; credits the DZD budget. */
+  onFulfillItem?: (preorderId: string, item: PreorderItemRow, fulfillQty: number, soldPrice: number) => Promise<FulfillItemResult>;
+  /** Undo a line's fulfillment and pull its collected amount back out of the budget. */
+  onUnfulfillItem?: (preorderId: string, itemId: string) => Promise<boolean>;
   defaultEurRate: number;
 }
 
@@ -214,6 +259,8 @@ export const PreordersPage: React.FC<PreordersPageProps> = ({
   onToggleStatus,
   onDeletePreorder,
   onSavePreorder,
+  onFulfillItem,
+  onUnfulfillItem,
   defaultEurRate
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
@@ -229,10 +276,11 @@ export const PreordersPage: React.FC<PreordersPageProps> = ({
   const [custStatus, setCustStatus] = useState<PreOrder['status']>('pending');
   const [custSearchQuery, setCustSearchQuery] = useState('');
   const [isCustDropdownOpen, setIsCustDropdownOpen] = useState(false);
-  const [itemRows, setItemRows] = useState<PreorderItemRow[]>([
-    { product_id: '', product_name: '', variant: '', flavor: '', qty: 1, unit_price: 0 }
-  ]);
+  const [itemRows, setItemRows] = useState<PreorderItemRow[]>([emptyItemRow()]);
   const [itemTypeFilter, setItemTypeFilter] = useState<'supplement' | 'snack' | 'wholesale'>('supplement');
+  const [fulfillQtys, setFulfillQtys] = useState<Record<number, number>>({});
+  const [modalError, setModalError] = useState('');
+  const [busyRowIdx, setBusyRowIdx] = useState<number | null>(null);
 
   const filteredPreorders = preorders.filter(p => {
     // Exclude fulfilled pre-orders so they disappear from Pre-Orders manager and exist under Orders manager
@@ -252,7 +300,9 @@ export const PreordersPage: React.FC<PreordersPageProps> = ({
     setCustSearchQuery('');
     setIsCustDropdownOpen(false);
     setItemTypeFilter('supplement');
-    setItemRows([{ product_id: '', product_name: '', variant: '', flavor: '', qty: 1, unit_price: 0 }]);
+    setItemRows([emptyItemRow()]);
+    setFulfillQtys({});
+    setModalError('');
     setIsAddEditModalOpen(true);
   };
 
@@ -266,30 +316,38 @@ export const PreordersPage: React.FC<PreordersPageProps> = ({
     setCustSearchQuery(p.customer_name || '');
     setIsCustDropdownOpen(false);
     setItemTypeFilter('supplement');
+    setFulfillQtys({});
+    setModalError('');
 
     const existingItems = preorderItems.filter(x => x.pre_order_id === p.id);
     if (existingItems.length > 0) {
       setItemRows(existingItems.map(i => ({
+        id: i.id,
         product_id: i.product_id || '',
         product_name: i.product_name || '',
         variant: i.variant || '',
         flavor: i.flavor || '',
-        qty: Number(i.qty) || 1,
-        unit_price: Number(i.unit_price || i.price) || 0
+        qty: lineQty(i),
+        unit_price: Number(i.unit_price || i.price) || 0,
+        fulfilled_qty: lineFulfilledQty(i),
+        fulfilled_value: Math.round(lineFulfilledValue(i))
       })));
     } else {
-      setItemRows([{ product_id: '', product_name: '', variant: '', flavor: '', qty: 1, unit_price: 0 }]);
+      setItemRows([emptyItemRow()]);
     }
     setIsAddEditModalOpen(true);
   };
 
   // Save Pre-Order Modal
   const handleSavePreorderModal = async () => {
-    if (!custName.trim()) return;
+    if (!custName.trim()) {
+      setModalError('Customer name is required.');
+      return;
+    }
 
     // Filter valid item rows
     const validRows = itemRows.filter(r => r.product_id || r.product_name.trim());
-    const totalAmount = validRows.reduce((sum, r) => sum + (r.unit_price * r.qty), 0);
+    const totalAmount = validRows.reduce((sum, r) => sum + (Number(r.unit_price) * (Number(r.qty) || 1)), 0);
 
     if (onSavePreorder) {
       await onSavePreorder(
@@ -305,7 +363,82 @@ export const PreordersPage: React.FC<PreordersPageProps> = ({
       );
     }
 
+    setModalError('');
     setIsAddEditModalOpen(false);
+  };
+
+  // Fulfil part of a line straight from the edit modal (saved immediately + added to the DZD budget)
+  const handleFulfillRow = async (idx: number) => {
+    const row = itemRows[idx];
+    if (!row) return;
+    if (!editingPreorderId) {
+      setModalError('Save the pre-order first, then you can fulfil its lines.');
+      return;
+    }
+    if (!row.id) {
+      setModalError('Add the product to the pre-order and save it before fulfilling this line.');
+      return;
+    }
+    if (!onFulfillItem) return;
+
+    const remaining = Math.max(0, (Number(row.qty) || 1) - (Number(row.fulfilled_qty) || 0));
+    if (remaining <= 0) {
+      setModalError('This line is already fully fulfilled.');
+      return;
+    }
+    const wanted = Number(fulfillQtys[idx]) > 0 ? Number(fulfillQtys[idx]) : remaining;
+    const qty = Math.min(remaining, Math.max(1, Math.floor(wanted)));
+    const price = Number(row.unit_price) || 0;
+    if (price <= 0) {
+      setModalError('Enter the price you sold this line for first.');
+      return;
+    }
+
+    setModalError('');
+    setBusyRowIdx(idx);
+    const res = await onFulfillItem(editingPreorderId, { ...row }, qty, price);
+    setBusyRowIdx(null);
+
+    if (res && res.ok && res.item) {
+      setItemRows(prev => {
+        const next = [...prev];
+        next[idx] = {
+          ...next[idx],
+          id: res.item.id || next[idx].id,
+          unit_price: Number(res.item.unit_price ?? res.item.price ?? next[idx].unit_price) || 0,
+          fulfilled_qty: Number(res.item.fulfilled_qty) || 0,
+          fulfilled_value: Number(res.item.fulfilled_value) || 0
+        };
+        return next;
+      });
+      setFulfillQtys(prev => {
+        const next = { ...prev };
+        delete next[idx];
+        return next;
+      });
+      if (res.autoFulfilled) setCustStatus('fulfilled');
+    }
+  };
+
+  // Undo a line fulfillment and pull its money back out of the budget
+  const handleUndoRow = async (idx: number) => {
+    const row = itemRows[idx];
+    if (!row?.id || !editingPreorderId || !onUnfulfillItem) return;
+    const collected = Number(row.fulfilled_value) || 0;
+    if (!confirm(`Undo the fulfillment of "${row.product_name || 'this line'}"?\n${collected.toLocaleString()} DA will be removed from the DZD budget.`)) return;
+
+    setModalError('');
+    setBusyRowIdx(idx);
+    const ok = await onUnfulfillItem(editingPreorderId, row.id);
+    setBusyRowIdx(null);
+    if (ok) {
+      setItemRows(prev => {
+        const next = [...prev];
+        next[idx] = { ...next[idx], fulfilled_qty: 0, fulfilled_value: 0 };
+        return next;
+      });
+      setCustStatus('pending');
+    }
   };
 
   // Resolve inventory item selection in modal row
@@ -585,6 +718,28 @@ export const PreordersPage: React.FC<PreordersPageProps> = ({
     printWin.document.close();
   };
 
+  // Fulfillment progress for a pre-order (ordered vs handed over vs collected money)
+  const getFulfillmentSummary = (p: PreOrder) => {
+    const items = preorderItems.filter(x => x.pre_order_id === p.id);
+    const ordered = items.reduce((s, i) => s + lineQty(i), 0);
+    const fulfilled = items.reduce((s, i) => s + lineFulfilledQty(i), 0);
+    const collected = Math.round(items.reduce((s, i) => s + lineFulfilledValue(i), 0));
+    return {
+      items,
+      ordered,
+      fulfilled,
+      collected,
+      isPartial: fulfilled > 0 && fulfilled < ordered
+    };
+  };
+
+  const modalCollected = itemRows.reduce((s, r) => s + (Number(r.fulfilled_value) || 0), 0);
+  const modalRemainingValue = itemRows.reduce((s, r) => {
+    const remainingQty = Math.max(0, (Number(r.qty) || 1) - (Number(r.fulfilled_qty) || 0));
+    return s + remainingQty * (Number(r.unit_price) || 0);
+  }, 0);
+  const modalTotalValue = itemRows.reduce((s, r) => s + (Number(r.unit_price) || 0) * (Number(r.qty) || 1), 0);
+
   return (
     <div className="space-y-6">
       {/* Datalist for inventory SKU / Product Autocomplete in Modal */}
@@ -640,6 +795,8 @@ export const PreordersPage: React.FC<PreordersPageProps> = ({
             const profit = calculatePreorderProfit(p, preorderItems, inventoryItems, products, defaultEurRate);
             const itemsSummary = pItems.map(it => `${it.name || it.product_name}${it.flavor ? ' (' + it.flavor + ')' : ''} x${it.qty}`).join(', ');
             const isDropdownOpen = openDropdownId === p.id;
+            const summary = getFulfillmentSummary(p);
+            const partial = p.status !== 'fulfilled' && summary.isPartial;
             return (
               <div key={p.id} className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
                 {/* Header: Date + Total */}
@@ -664,6 +821,13 @@ export const PreordersPage: React.FC<PreordersPageProps> = ({
                     <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Items ({pItems.length})</div>
                     <div className="text-[11px] text-slate-700 line-clamp-2 break-words">{itemsSummary || '—'}</div>
                   </div>
+                  <div className="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200/70 rounded-lg px-2 py-1.5">
+                    <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Fulfilled</span>
+                    <span className="text-[11px] font-black text-slate-800">
+                      {summary.ordered > 0 ? `${summary.fulfilled}/${summary.ordered}` : '—'}
+                      {summary.collected > 0 && <span className="ml-1.5 text-emerald-700">{summary.collected.toLocaleString()} DA</span>}
+                    </span>
+                  </div>
                   <PhoneContactAction
                     phone={p.customer_phone}
                     customerName={p.customer_name}
@@ -676,9 +840,10 @@ export const PreordersPage: React.FC<PreordersPageProps> = ({
                 <div className="px-4 py-3 bg-slate-50/50 border-t border-slate-100 flex items-center justify-between gap-2">
                   <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold capitalize ${
                     p.status === 'fulfilled' ? 'bg-emerald-100 text-emerald-800' :
+                    partial ? 'bg-sky-100 text-sky-800' :
                     p.status === 'pending' ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-800'
                   }`}>
-                    {p.status}
+                    {partial ? 'partial' : p.status}
                   </span>
                   <div className="flex items-center gap-1.5">
                     <button onClick={() => setSelectedPreorder(p)} className="p-1.5 bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 rounded-lg" title="View Items">
@@ -714,6 +879,7 @@ export const PreordersPage: React.FC<PreordersPageProps> = ({
                 <th className="p-3">Customer Name</th>
                 <th className="p-3">Phone</th>
                 <th className="p-3 text-center">Items Count</th>
+                <th className="p-3">Fulfillment</th>
                 <th className="p-3">Total Amount</th>
                 <th className="p-3">Est. Benefit</th>
                 <th className="p-3">Status</th>
@@ -725,6 +891,8 @@ export const PreordersPage: React.FC<PreordersPageProps> = ({
                 const pItems = preorderItems.filter(x => x.pre_order_id === p.id);
                 const profit = calculatePreorderProfit(p, preorderItems, inventoryItems, products, defaultEurRate);
                 const isDropdownOpen = openDropdownId === p.id;
+                const summary = getFulfillmentSummary(p);
+                const partial = p.status !== 'fulfilled' && summary.isPartial;
 
                 return (
                   <tr key={p.id} className="hover:bg-slate-50/80 transition-colors">
@@ -738,6 +906,24 @@ export const PreordersPage: React.FC<PreordersPageProps> = ({
                       />
                     </td>
                     <td className="p-3 text-center font-bold">{pItems.length} item(s)</td>
+                    <td className="p-3">
+                      {summary.ordered > 0 ? (
+                        <div className="min-w-[92px]">
+                          <div className="flex items-center justify-between text-[11px] font-bold text-slate-700">
+                            <span>{summary.fulfilled}/{summary.ordered}</span>
+                            {summary.collected > 0 && <span className="text-emerald-700">{summary.collected.toLocaleString()} DA</span>}
+                          </div>
+                          <div className="mt-1 h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                            <div
+                              className={`h-full rounded-full ${summary.fulfilled >= summary.ordered ? 'bg-emerald-500' : 'bg-sky-500'}`}
+                              style={{ width: `${Math.min(100, Math.round((summary.fulfilled / summary.ordered) * 100))}%` }}
+                            />
+                          </div>
+                        </div>
+                      ) : (
+                        <span className="text-slate-300">—</span>
+                      )}
+                    </td>
                     <td className="p-3 font-bold text-slate-900">{Number(p.total_amount || 0).toLocaleString()} DA</td>
                     <td className={`p-3 font-bold ${profit >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
                       {profit >= 0 ? '+' : ''}{Math.round(profit).toLocaleString()} DA
@@ -745,9 +931,10 @@ export const PreordersPage: React.FC<PreordersPageProps> = ({
                     <td className="p-3">
                       <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold capitalize ${
                         p.status === 'fulfilled' ? 'bg-emerald-100 text-emerald-800' :
+                        partial ? 'bg-sky-100 text-sky-800' :
                         p.status === 'pending' ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-800'
                       }`}>
-                        {p.status}
+                        {partial ? 'partial' : p.status}
                       </span>
                     </td>
                     <td className="p-3 text-center relative">
@@ -809,7 +996,7 @@ export const PreordersPage: React.FC<PreordersPageProps> = ({
                             p.status === 'pending' ? 'bg-emerald-600 hover:bg-emerald-700 text-white' : 'bg-slate-100 text-slate-700'
                           }`}
                         >
-                          {p.status === 'pending' ? 'Fulfill' : 'Toggle Status'}
+                          {p.status === 'pending' ? (summary.isPartial ? 'Fulfill rest' : 'Fulfill') : 'Toggle Status'}
                         </button>
                         <button
                           onClick={() => {
@@ -840,7 +1027,7 @@ export const PreordersPage: React.FC<PreordersPageProps> = ({
       {/* ── NEW / EDIT PRE-ORDER MODAL ── */}
       {isAddEditModalOpen && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-2xl w-full max-h-[85vh] overflow-hidden flex flex-col animate-in fade-in zoom-in-95">
+          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-4xl w-full max-h-[85vh] overflow-hidden flex flex-col animate-in fade-in zoom-in-95">
             <div className="p-5 border-b border-slate-100 bg-slate-50/50 flex items-center justify-between">
               <h3 className="font-bold text-slate-900 text-base">
                 {editingPreorderId ? `Edit Pre-Order — ${editingPreorderId}` : 'New Pre-Order'}
@@ -973,7 +1160,10 @@ export const PreordersPage: React.FC<PreordersPageProps> = ({
                   </div>
                   <button
                     type="button"
-                    onClick={() => setItemRows([...itemRows, { product_id: '', product_name: '', variant: '', flavor: '', qty: 1, unit_price: 0 }])}
+                    onClick={() => {
+                      setItemRows([...itemRows, emptyItemRow()]);
+                      setFulfillQtys({});
+                    }}
                     className="text-xs font-bold text-red-700 hover:text-red-800 flex items-center gap-1"
                   >
                     + Add Item Row
@@ -1000,77 +1190,167 @@ export const PreordersPage: React.FC<PreordersPageProps> = ({
                 </div>
 
                 <div className="space-y-2">
-                  {itemRows.map((row, idx) => (
-                    <div key={idx} className="p-3 bg-slate-50 border border-slate-200 rounded-xl grid grid-cols-12 gap-2 items-center">
-                      <div className="col-span-5">
-                        <label className="text-[10px] font-bold text-slate-500 block mb-0.5">Product SKU / Name</label>
-                        <PreorderItemSearchInput
-                          value={row.product_name}
-                          onChangeText={(text) => {
-                            const next = [...itemRows];
-                            next[idx].product_name = text;
-                            setItemRows(next);
-                          }}
-                          onSelect={(sel) => {
-                            const next = [...itemRows];
-                            next[idx].product_id = sel.productId;
-                            next[idx].product_name = sel.name;
-                            if (sel.variant) next[idx].variant = sel.variant;
-                            if (sel.price) next[idx].unit_price = sel.price;
-                            setItemRows(next);
-                          }}
-                          products={products}
-                          inventoryItems={inventoryItems}
-                          typeFilter={itemTypeFilter}
-                        />
-                      </div>
+                  {itemRows.map((row, idx) => {
+                    const orderedQty = Math.max(1, Number(row.qty) || 1);
+                    const fulfilledQty = Math.min(orderedQty, Math.max(0, Number(row.fulfilled_qty) || 0));
+                    const remainingQty = Math.max(0, orderedQty - fulfilledQty);
+                    const soldPrice = Number(row.unit_price) || 0;
+                    const lineCollected = Math.round(Number(row.fulfilled_value) || 0);
+                    const canFulfill = !!editingPreorderId && !!row.id && remainingQty > 0;
+                    const draftQty = fulfillQtys[idx] === undefined ? remainingQty : fulfillQtys[idx];
+                    const busy = busyRowIdx === idx;
 
-                      <div className="col-span-3">
-                        <label className="text-[10px] font-bold text-slate-500 block mb-0.5">Variant Spec</label>
-                        <input
-                          type="text"
-                          placeholder="2.27kg"
-                          value={row.variant}
-                          onChange={(e) => {
-                            const next = [...itemRows];
-                            next[idx].variant = e.target.value;
-                            setItemRows(next);
-                          }}
-                          className="w-full bg-white border border-slate-200 rounded-lg p-1.5 text-xs"
-                        />
-                      </div>
+                    return (
+                      <div key={row.id || idx} className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
+                        <div className="grid grid-cols-12 gap-2 items-end">
+                          <div className="col-span-9">
+                            <label className="text-[10px] font-bold text-slate-500 block mb-0.5">Product SKU / Name</label>
+                            <PreorderItemSearchInput
+                              value={row.product_name}
+                              onChangeText={(text) => {
+                                const next = [...itemRows];
+                                next[idx].product_name = text;
+                                setItemRows(next);
+                              }}
+                              onSelect={(sel) => {
+                                const next = [...itemRows];
+                                next[idx].product_id = sel.productId;
+                                next[idx].product_name = sel.name;
+                                if (sel.variant) next[idx].variant = sel.variant;
+                                if (sel.price) next[idx].unit_price = sel.price;
+                                setItemRows(next);
+                              }}
+                              products={products}
+                              inventoryItems={inventoryItems}
+                              typeFilter={itemTypeFilter}
+                            />
+                          </div>
 
-                      <div className="col-span-2">
-                        <label className="text-[10px] font-bold text-slate-500 block mb-0.5">Qty</label>
-                        <input
-                          type="number"
-                          min="1"
-                          value={row.qty}
-                          onChange={(e) => {
-                            const next = [...itemRows];
-                            next[idx].qty = parseInt(e.target.value) || 1;
-                            setItemRows(next);
-                          }}
-                          className="w-full bg-white border border-slate-200 rounded-lg p-1.5 font-bold text-xs text-center"
-                        />
-                      </div>
+                          <div className="col-span-3">
+                            <label className="text-[10px] font-bold text-slate-500 block mb-0.5">Variant Spec</label>
+                            <input
+                              type="text"
+                              placeholder="2.27kg"
+                              value={row.variant}
+                              onChange={(e) => {
+                                const next = [...itemRows];
+                                next[idx].variant = e.target.value;
+                                setItemRows(next);
+                              }}
+                              className="w-full bg-white border border-slate-200 rounded-lg p-1.5 text-xs"
+                            />
+                          </div>
+                        </div>
 
-                      <div className="col-span-2 flex items-center gap-1 justify-end pt-4">
-                        <span className="font-bold text-slate-900 text-xs">
-                          {((row.unit_price || 0) * row.qty).toLocaleString()} DA
-                        </span>
-                        {itemRows.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={() => setItemRows(itemRows.filter((_, i) => i !== idx))}
-                            className="text-rose-600 hover:text-rose-800 p-1"
-                          >
-                            ×
-                          </button>
-                        )}
+                        <div className="grid grid-cols-12 gap-2 items-end">
+                          <div className="col-span-2">
+                            <label className="text-[10px] font-bold text-slate-500 block mb-0.5">Ordered</label>
+                            <input
+                              type="number"
+                              min="1"
+                              value={row.qty}
+                              onChange={(e) => {
+                                const next = [...itemRows];
+                                const qty = Math.max(1, parseInt(e.target.value) || 1);
+                                next[idx].qty = qty;
+                                if ((Number(next[idx].fulfilled_qty) || 0) > qty) {
+                                  next[idx].fulfilled_qty = qty;
+                                }
+                                setItemRows(next);
+                              }}
+                              className="w-full bg-white border border-slate-200 rounded-lg p-1.5 font-bold text-xs text-center"
+                            />
+                          </div>
+
+                          <div className="col-span-3">
+                            <label className="text-[10px] font-bold text-slate-500 block mb-0.5">Sold Price (DA)</label>
+                            <input
+                              type="number"
+                              min="0"
+                              value={row.unit_price}
+                              onChange={(e) => {
+                                const next = [...itemRows];
+                                next[idx].unit_price = Math.max(0, Number(e.target.value) || 0);
+                                setItemRows(next);
+                              }}
+                              className="w-full bg-white border border-slate-200 rounded-lg p-1.5 font-bold text-xs text-right"
+                              title="The price this line was actually sold at — used when fulfilling"
+                            />
+                          </div>
+
+                          <div className="col-span-2">
+                            <label className="text-[10px] font-bold text-slate-500 block mb-0.5">Fulfill Qty</label>
+                            <input
+                              type="number"
+                              min="0"
+                              max={remainingQty}
+                              disabled={!canFulfill}
+                              value={draftQty}
+                              onChange={(e) => {
+                                const val = Math.max(0, Math.min(remainingQty, parseInt(e.target.value) || 0));
+                                setFulfillQtys(prev => ({ ...prev, [idx]: val }));
+                              }}
+                              className="w-full bg-white border border-slate-200 rounded-lg p-1.5 font-bold text-xs text-center disabled:bg-slate-100 disabled:text-slate-400"
+                            />
+                          </div>
+
+                          <div className="col-span-4 flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleFulfillRow(idx)}
+                              disabled={!canFulfill || busy}
+                              title={row.id ? 'Fulfill these units and add the amount to the DZD budget' : 'Save the pre-order first'}
+                              className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-colors ${
+                                canFulfill && !busy
+                                  ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                                  : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                              }`}
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                              <span>{busy ? 'Working…' : 'Fulfill'}</span>
+                            </button>
+                            {fulfilledQty > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => handleUndoRow(idx)}
+                                disabled={busy}
+                                title="Undo this line's fulfillment and remove its amount from the DZD budget"
+                                className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-bold bg-white border border-slate-200 text-slate-600 hover:bg-slate-100"
+                              >
+                                <RotateCcw className="w-3.5 h-3.5" />
+                                <span>Undo</span>
+                              </button>
+                            )}
+                          </div>
+
+                          <div className="col-span-1 flex items-center justify-end">
+                            {itemRows.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setItemRows(itemRows.filter((_, i) => i !== idx));
+                                  setFulfillQtys({});
+                                }}
+                                className="text-rose-600 hover:text-rose-800 p-1 text-base leading-none"
+                                title="Remove line"
+                              >
+                                ×
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 text-[10px] font-bold">
+                          <span className={remainingQty === 0 ? 'text-emerald-700' : 'text-slate-500'}>
+                            {fulfilledQty}/{orderedQty} fulfilled
+                            {lineCollected > 0 && ` · ${lineCollected.toLocaleString()} DA collected`}
+                            {remainingQty > 0 && ` · ${remainingQty} left`}
+                          </span>
+                          <span className="text-slate-700">Line: {(soldPrice * orderedQty).toLocaleString()} DA</span>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
 
@@ -1089,22 +1369,37 @@ export const PreordersPage: React.FC<PreordersPageProps> = ({
               </div>
             </div>
 
-            <div className="p-5 border-t border-slate-100 bg-slate-50/50 flex items-center justify-between">
-              <button
-                type="button"
-                onClick={() => setIsAddEditModalOpen(false)}
-                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs rounded-xl"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleSavePreorderModal}
-                className="px-6 py-2 bg-red-700 hover:bg-red-800 text-white font-bold text-xs rounded-xl shadow-sm flex items-center gap-1.5"
-              >
-                <Check className="w-4 h-4" />
-                <span>Save Pre-Order</span>
-              </button>
+            <div className="border-t border-slate-100 bg-slate-50/50">
+              {modalError && (
+                <div className="px-5 pt-3 text-[11px] font-bold text-rose-600">{modalError}</div>
+              )}
+              {editingPreorderId && (
+                <div className="px-5 pt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-bold">
+                  <span className="text-emerald-700">Collected: {modalCollected.toLocaleString()} DA</span>
+                  <span className="text-slate-600">Remaining: {Math.round(modalRemainingValue).toLocaleString()} DA</span>
+                  <span className="text-slate-900">Order total: {Math.round(modalTotalValue).toLocaleString()} DA</span>
+                  <span className="text-[10px] font-semibold text-slate-400">
+                    Fulfilling a line adds its amount to the DZD budget immediately.
+                  </span>
+                </div>
+              )}
+              <div className="p-5 flex items-center justify-between">
+                <button
+                  type="button"
+                  onClick={() => setIsAddEditModalOpen(false)}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs rounded-xl"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSavePreorderModal}
+                  className="px-6 py-2 bg-red-700 hover:bg-red-800 text-white font-bold text-xs rounded-xl shadow-sm flex items-center gap-1.5"
+                >
+                  <Check className="w-4 h-4" />
+                  <span>Save Pre-Order</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -1135,6 +1430,7 @@ export const PreordersPage: React.FC<PreordersPageProps> = ({
                       <th className="p-2.5">Product</th>
                       <th className="p-2.5">Variant</th>
                       <th className="p-2.5 text-center">Qty</th>
+                      <th className="p-2.5 text-center">Fulfilled</th>
                       <th className="p-2.5 text-right">Unit Price</th>
                       <th className="p-2.5 text-right">Line Total</th>
                     </tr>
@@ -1152,6 +1448,18 @@ export const PreordersPage: React.FC<PreordersPageProps> = ({
                           <td className="p-2.5 font-bold">{itm.product_name || info.productName || '—'}</td>
                           <td className="p-2.5">{itm.variant || '—'}</td>
                           <td className="p-2.5 text-center font-bold">{qty}</td>
+                          <td className="p-2.5 text-center font-bold">
+                            {lineFulfilledQty(itm) > 0 ? (
+                              <span className={lineFulfilledQty(itm) >= qty ? 'text-emerald-700' : 'text-sky-700'}>
+                                {lineFulfilledQty(itm)}/{qty}
+                                {lineFulfilledValue(itm) > 0 && (
+                                  <span className="ml-1 font-semibold text-emerald-700">{Math.round(lineFulfilledValue(itm)).toLocaleString()} DA</span>
+                                )}
+                              </span>
+                            ) : (
+                              <span className="text-slate-300">—</span>
+                            )}
+                          </td>
                           <td className="p-2.5 text-right">{price ? price.toLocaleString() + ' DA' : '—'}</td>
                           <td className="p-2.5 text-right font-bold">{lineTotal ? lineTotal.toLocaleString() + ' DA' : '—'}</td>
                         </tr>

@@ -180,6 +180,11 @@ export interface PreOrderItem {
   qty: number;
   unit_price?: number;
   price?: number;
+  /** Units of this line already handed to the customer (partial fulfillment). */
+  fulfilled_qty?: number;
+  /** DZD already credited to the DZD budget for this line. */
+  fulfilled_value?: number;
+  fulfilled_at?: string;
 }
 
 export interface PreOrder {
