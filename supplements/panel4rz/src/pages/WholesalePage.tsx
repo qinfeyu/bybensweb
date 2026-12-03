@@ -29,6 +29,9 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
   const [description, setDescription] = useState('');
   const [price, setPrice] = useState<number | ''>('');
   const [imageUrl, setImageUrl] = useState('');
+  const [urlDraft, setUrlDraft] = useState('');
+  const [imageMode, setImageMode] = useState<'url' | 'upload'>('url');
+  const [previewError, setPreviewError] = useState(false);
   const [active, setActive] = useState(true);
   const [sortOrder, setSortOrder] = useState(0);
   const [isSaving, setIsSaving] = useState(false);
@@ -52,6 +55,9 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
     setDescription(product?.description || '');
     setPrice(product?.price ?? '');
     setImageUrl(product?.image_url || '');
+    setUrlDraft(product?.image_url || '');
+    setImageMode('url');
+    setPreviewError(false);
     setActive(product ? product.active !== false : true);
     setSortOrder(product?.sort_order || 0);
     setIsModalOpen(true);
@@ -70,7 +76,10 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
     }
     setIsUploading(true);
     try {
-      setImageUrl(await uploadToCloudinary(file, 'bybens-wholesale'));
+      const uploadedUrl = await uploadToCloudinary(file, 'bybens-wholesale');
+      setImageUrl(uploadedUrl);
+      setUrlDraft(uploadedUrl);
+      setPreviewError(false);
       showToast('Image uploaded');
     } catch (err: any) {
       showToast('Upload failed: ' + (err?.message || 'unknown error'), 'error');
@@ -78,6 +87,17 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
       setIsUploading(false);
       e.target.value = '';
     }
+  };
+
+  const handleUseUrl = () => {
+    const value = urlDraft.trim();
+    if (!/^https?:\/\/\S+$/i.test(value)) {
+      showToast('Enter a full image URL starting with http:// or https://', 'error');
+      return;
+    }
+    setImageUrl(value);
+    setPreviewError(false);
+    showToast('Image URL applied');
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -90,6 +110,15 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
       showToast('Enter a valid price', 'error');
       return;
     }
+    let finalImageUrl = imageUrl.trim();
+    if (imageMode === 'url' && urlDraft.trim()) {
+      const value = urlDraft.trim();
+      if (!/^https?:\/\/\S+$/i.test(value)) {
+        showToast('Enter a full image URL starting with http:// or https://', 'error');
+        return;
+      }
+      finalImageUrl = value;
+    }
     setIsSaving(true);
     try {
       await onSaveProduct({
@@ -97,7 +126,7 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
         name: name.trim(),
         description: description.trim(),
         price: Number(price),
-        image_url: imageUrl.trim(),
+        image_url: finalImageUrl,
         active,
         sort_order: Number(sortOrder) || 0,
       });
@@ -392,19 +421,91 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
 
               <div>
                 <label className="font-bold text-slate-700 block mb-1">Image</label>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    placeholder="Image URL"
-                    value={imageUrl}
-                    onChange={(e) => setImageUrl(e.target.value)}
-                    className="flex-1 min-w-0 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 focus:outline-none"
-                  />
-                  <label className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl cursor-pointer font-bold whitespace-nowrap">
-                    {isUploading ? 'Uploading...' : 'Upload'}
-                    <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
-                  </label>
+                <div className="flex gap-2 mb-2">
+                  <button
+                    type="button"
+                    onClick={() => setImageMode('url')}
+                    className={`px-3 py-1.5 rounded-lg text-[11px] font-bold border transition-colors ${
+                      imageMode === 'url'
+                        ? 'bg-violet-600 text-white border-violet-600'
+                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    From URL
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setImageMode('upload')}
+                    className={`px-3 py-1.5 rounded-lg text-[11px] font-bold border transition-colors ${
+                      imageMode === 'upload'
+                        ? 'bg-violet-600 text-white border-violet-600'
+                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    Upload file
+                  </button>
                 </div>
+
+                {imageMode === 'url' ? (
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      placeholder="https://example.com/image.jpg"
+                      value={urlDraft}
+                      onChange={(e) => {
+                        setUrlDraft(e.target.value);
+                        setPreviewError(false);
+                      }}
+                      className="flex-1 min-w-0 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-600/20"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleUseUrl}
+                      className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl whitespace-nowrap"
+                    >
+                      Use URL
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <label className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl cursor-pointer font-bold whitespace-nowrap">
+                      {isUploading ? 'Uploading...' : 'Choose image'}
+                      <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
+                    </label>
+                    <span className="text-[11px] text-slate-400">PNG, JPG or WebP · max 10 MB</span>
+                  </div>
+                )}
+
+                {imageUrl && (
+                  <div className="mt-3 flex items-center gap-3 bg-slate-50 border border-slate-200 rounded-xl p-2">
+                    {previewError ? (
+                      <div className="w-14 h-14 rounded-lg bg-slate-200 flex items-center justify-center text-[10px] text-slate-500 text-center px-1">
+                        Preview unavailable
+                      </div>
+                    ) : (
+                      <img
+                        src={imageUrl}
+                        alt="Image preview"
+                        className="w-14 h-14 rounded-lg object-cover border border-slate-200"
+                        onError={() => setPreviewError(true)}
+                      />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[11px] text-slate-500 break-all line-clamp-2">{imageUrl}</p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setImageUrl('');
+                          setUrlDraft('');
+                          setPreviewError(false);
+                        }}
+                        className="text-[11px] font-bold text-rose-600 hover:text-rose-700 mt-1"
+                      >
+                        Remove image
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <label className="flex items-center gap-2 cursor-pointer font-bold text-slate-700">
