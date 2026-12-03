@@ -25,7 +25,8 @@ import { Gift,
   ChevronDown,
   ScrollText,
   StickyNote,
-  Megaphone
+  Megaphone,
+  Lock
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -74,6 +75,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       items: [
         { id: 'inventory', label: 'Inventory (SKUs)', icon: <Boxes className="w-4 h-4" /> },
         { id: 'products', label: 'Products Catalog', icon: <ShoppingBag className="w-4 h-4" /> },
+        { id: 'wholesale', label: 'Wholesale (Private)', icon: <Lock className="w-4 h-4 text-violet-400" /> },
         { id: 'categories', label: 'Categories', icon: <Layers className="w-4 h-4" /> },
         { id: 'gift', label: 'Free Gift', icon: <Gift className="w-4 h-4" /> },
         { id: 'promos', label: 'Promo Codes', icon: <Tag className="w-4 h-4 text-red-400" /> },

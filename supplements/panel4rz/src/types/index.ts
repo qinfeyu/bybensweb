@@ -1,4 +1,4 @@
-export type TabType = 'dashboard' | 'inventory' | 'products' | 'categories' | 'promos' | 'bundle' | 'delivery' | 'orders' | 'preorders' | 'pos' | 'unpaid' | 'expenses' | 'customers' | 'logs' | 'settings' | 'gift' | 'notes' | 'popups';
+export type TabType = 'dashboard' | 'inventory' | 'products' | 'categories' | 'wholesale' | 'promos' | 'bundle' | 'delivery' | 'orders' | 'preorders' | 'pos' | 'unpaid' | 'expenses' | 'customers' | 'logs' | 'settings' | 'gift' | 'notes' | 'popups';
 
 export interface BundleConfig {
   id?: number | string;
@@ -252,6 +252,23 @@ export interface Note {
   content: string;
   updated_at?: string;
   updated_by?: string | null;
+}
+
+export interface WholesaleProduct {
+  id: string;
+  name: string;
+  description: string;
+  price: number;
+  image_url: string;
+  active: boolean;
+  sort_order: number;
+  created_at?: string;
+}
+
+export interface WholesaleConfigInfo {
+  linkKey: string;
+  hasPassword: boolean;
+  sessionVersion: number;
 }
 
 export interface Popup {

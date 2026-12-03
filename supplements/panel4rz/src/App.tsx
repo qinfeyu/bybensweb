@@ -35,7 +35,9 @@ import type {
   DeliveryPrice,
   BundleConfig,
   Note,
-  Popup
+  Popup,
+  WholesaleProduct,
+  WholesaleConfigInfo
 } from './types';
 import { Lock, Mail, ShieldCheck, ArrowRight, Bell, Search, X, Package, Users, RefreshCw, Wallet, Menu, LayoutDashboard, Boxes, ShoppingBag, ShoppingCart, Calculator, MoreHorizontal, LogOut, Globe, ExternalLink } from 'lucide-react';
 
@@ -61,6 +63,7 @@ import { CustomersPage } from './pages/CustomersPage';
     import LogsPage from './pages/LogsPage';
     import NotesPage from './pages/NotesPage';
     import PopupsPage from './pages/PopupsPage';
+    import { WholesalePage } from './pages/WholesalePage';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabType>('dashboard');
@@ -187,6 +190,12 @@ export default function App() {
   const [giftConfig, setGiftConfig] = useState<any | null>(null);
   const [note, setNote] = useState<Note>({ id: 'main', content: '' });
   const [popups, setPopups] = useState<Popup[]>([]);
+  const [wholesaleProducts, setWholesaleProducts] = useState<WholesaleProduct[]>([]);
+  const [wholesaleConfig, setWholesaleConfig] = useState<WholesaleConfigInfo>({
+    linkKey: '',
+    hasPassword: false,
+    sessionVersion: 0,
+  });
   const [orders, setOrders] = useState<Order[]>([]);
   const [preorders, setPreorders] = useState<PreOrder[]>([]);
   const [preorderItems, setPreorderItems] = useState<PreOrderItem[]>([]);
@@ -686,6 +695,40 @@ export default function App() {
         status: p.status || 'active',
         applyToAll: p.apply_to_all === true || p.applyToAll === true
       })));
+
+      // 10b. Private wholesale catalogue + access settings (dedicated admin route,
+      // never exposed through the public initial-data payload).
+      try {
+        const wRes = await fetch('/api/wholesale-config', {
+          headers: getAdminAuthHeaders(),
+          cache: 'no-store',
+        });
+        if (isAdminAuthError(wRes.status)) {
+          clearAdminSession();
+          setIsAuthenticated(false);
+        } else if (wRes.ok) {
+          const wData = await wRes.json();
+          if (wData && wData.success) {
+            setWholesaleProducts((wData.products || []).map((p: any) => ({
+              id: String(p.id),
+              name: String(p.name || ''),
+              description: String(p.description || ''),
+              price: Number(p.price || 0),
+              image_url: String(p.imageUrl || ''),
+              active: p.active !== false,
+              sort_order: Number(p.sortOrder || 0),
+              created_at: p.created_at,
+            })));
+            setWholesaleConfig({
+              linkKey: String((wData.config && wData.config.linkKey) || ''),
+              hasPassword: Boolean(wData.config && wData.config.hasPassword),
+              sessionVersion: Number((wData.config && wData.config.sessionVersion) || 0),
+            });
+          }
+        }
+      } catch (e) {
+        console.warn('[wholesale] Could not load catalogue settings', e);
+      }
 
       // 11. Fetch Bundle Configuration
       let rawBundle: any = null;
@@ -1300,6 +1343,71 @@ export default function App() {
       await supabase.from('promo_codes').update({ status: newStatus }).eq('id', id);
       showToast(`Promo status set to ${newStatus}`);
     } catch(e) {}
+  };
+
+  // ── WHOLESALE CATALOGUE MUTATIONS ──
+  const handleSaveWholesaleProduct = async (product: Partial<WholesaleProduct>) => {
+    const id = product.id || `whs_${Date.now()}`;
+    const row = {
+      id,
+      name: String(product.name || '').trim(),
+      description: String(product.description || '').trim(),
+      price: Number(product.price) || 0,
+      image_url: String(product.image_url || ''),
+      active: product.active !== false,
+      sort_order: Number(product.sort_order) || 0,
+    };
+    const next: WholesaleProduct = { ...row, created_at: product.created_at };
+
+    setWholesaleProducts(prev => {
+      const idx = prev.findIndex(p => p.id === id);
+      if (idx >= 0) {
+        const copy = [...prev];
+        copy[idx] = { ...copy[idx], ...next };
+        return copy;
+      }
+      return [next, ...prev];
+    });
+
+    try {
+      const { error } = await supabase.from('wholesale_products').upsert([row], { onConflict: 'id' });
+      if (error) throw error;
+      showToast(product.id ? '✓ Wholesale product updated' : '✓ Wholesale product added');
+    } catch (e: any) {
+      console.error('Error saving wholesale product:', e?.message || e);
+      showToast('Could not save product', 'error');
+    }
+  };
+
+  const handleDeleteWholesaleProduct = async (id: string) => {
+    setWholesaleProducts(prev => prev.filter(p => p.id !== id));
+    try {
+      const { error } = await supabase.from('wholesale_products').delete().eq('id', id);
+      if (error) throw error;
+      showToast('Wholesale product deleted', 'info');
+    } catch (e: any) {
+      console.error('Error deleting wholesale product:', e?.message || e);
+      showToast('Could not delete product', 'error');
+    }
+  };
+
+  const handleWholesaleAccessAction = async (action: 'setPassword' | 'rotateLink', password?: string) => {
+    const res = await fetch('/api/wholesale-config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...getAdminAuthHeaders() },
+      body: JSON.stringify({ action, password }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (isAdminAuthError(res.status)) {
+      clearAdminSession();
+      setIsAuthenticated(false);
+      throw new Error('Admin session expired');
+    }
+    if (!res.ok || !data.success) throw new Error(data.error || 'Request failed');
+    if (data.config) {
+      setWholesaleConfig(prev => ({ ...prev, ...data.config }));
+    }
+    showToast(action === 'setPassword' ? '✓ Wholesale password updated — visitors signed out' : '✓ Private link rotated — old link no longer works');
   };
 
   // ── BUNDLE MUTATIONS ──
@@ -3413,6 +3521,18 @@ setGiftConfig(config);
                 onSavePromoCode={handleSavePromoCode}
                 onDeletePromoCode={handleDeletePromoCode}
                 onToggleStatus={handleTogglePromoStatus}
+              />
+            )}
+
+            {activeTab === 'wholesale' && (
+              <WholesalePage
+                products={wholesaleProducts}
+                config={wholesaleConfig}
+                onSaveProduct={handleSaveWholesaleProduct}
+                onDeleteProduct={handleDeleteWholesaleProduct}
+                onSetPassword={(password) => handleWholesaleAccessAction('setPassword', password)}
+                onRotateLink={() => handleWholesaleAccessAction('rotateLink')}
+                showToast={showToast}
               />
             )}
 

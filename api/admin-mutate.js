@@ -39,6 +39,7 @@ const ALLOWED_TABLES = new Set([
   "gift_config",
   "notes",
   "popups",
+  "wholesale_products",
 ]);
 const SAFE_ACTIONS = new Set(["upsert", "insert", "update", "delete"]);
 const SAFE_COLUMN = /^[A-Za-z_][A-Za-z0-9_]*$/;
