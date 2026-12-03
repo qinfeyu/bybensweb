@@ -28,10 +28,9 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [price, setPrice] = useState<number | ''>('');
-  const [imageUrl, setImageUrl] = useState('');
+  const [imageUrls, setImageUrls] = useState<string[]>([]);
   const [urlDraft, setUrlDraft] = useState('');
-  const [imageMode, setImageMode] = useState<'url' | 'upload'>('url');
-  const [previewError, setPreviewError] = useState(false);
+  const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
   const [active, setActive] = useState(true);
   const [sortOrder, setSortOrder] = useState(0);
   const [isSaving, setIsSaving] = useState(false);
@@ -54,10 +53,15 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
     setName(product?.name || '');
     setDescription(product?.description || '');
     setPrice(product?.price ?? '');
-    setImageUrl(product?.image_url || '');
-    setUrlDraft(product?.image_url || '');
-    setImageMode('url');
-    setPreviewError(false);
+    const storedImages = Array.isArray(product?.image_urls)
+      ? product!.image_urls.filter(Boolean)
+      : [];
+    const existingImages = storedImages.length
+      ? storedImages
+      : (product?.image_url ? [product.image_url] : []);
+    setImageUrls(existingImages);
+    setUrlDraft('');
+    setBrokenImages({});
     setActive(product ? product.active !== false : true);
     setSortOrder(product?.sort_order || 0);
     setIsModalOpen(true);
@@ -77,10 +81,8 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
     setIsUploading(true);
     try {
       const uploadedUrl = await uploadToCloudinary(file, 'bybens-wholesale');
-      setImageUrl(uploadedUrl);
-      setUrlDraft(uploadedUrl);
-      setPreviewError(false);
-      showToast('Image uploaded');
+      setImageUrls((prev) => (prev.includes(uploadedUrl) ? prev : [...prev, uploadedUrl]));
+      showToast('Image added');
     } catch (err: any) {
       showToast('Upload failed: ' + (err?.message || 'unknown error'), 'error');
     } finally {
@@ -89,15 +91,23 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
     }
   };
 
-  const handleUseUrl = () => {
+  const handleAddUrl = () => {
     const value = urlDraft.trim();
     if (!/^https?:\/\/\S+$/i.test(value)) {
       showToast('Enter a full image URL starting with http:// or https://', 'error');
       return;
     }
-    setImageUrl(value);
-    setPreviewError(false);
-    showToast('Image URL applied');
+    setImageUrls((prev) => (prev.includes(value) ? prev : [...prev, value]));
+    setUrlDraft('');
+    showToast('Image added');
+  };
+
+  const removeImage = (url: string) => {
+    setImageUrls((prev) => prev.filter((u) => u !== url));
+  };
+
+  const makeCover = (url: string) => {
+    setImageUrls((prev) => [url, ...prev.filter((u) => u !== url)]);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -110,14 +120,14 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
       showToast('Enter a valid price', 'error');
       return;
     }
-    let finalImageUrl = imageUrl.trim();
-    if (imageMode === 'url' && urlDraft.trim()) {
-      const value = urlDraft.trim();
-      if (!/^https?:\/\/\S+$/i.test(value)) {
+    let finalImages = imageUrls;
+    const draftValue = urlDraft.trim();
+    if (draftValue) {
+      if (!/^https?:\/\/\S+$/i.test(draftValue)) {
         showToast('Enter a full image URL starting with http:// or https://', 'error');
         return;
       }
-      finalImageUrl = value;
+      if (!finalImages.includes(draftValue)) finalImages = [...finalImages, draftValue];
     }
     setIsSaving(true);
     try {
@@ -126,7 +136,8 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
         name: name.trim(),
         description: description.trim(),
         price: Number(price),
-        image_url: finalImageUrl,
+        image_url: finalImages[0] || '',
+        image_urls: finalImages,
         active,
         sort_order: Number(sortOrder) || 0,
       });
@@ -316,7 +327,14 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
                   <tr key={p.id} className="hover:bg-slate-50/80 transition-colors">
                     <td className="p-3">
                       {p.image_url ? (
-                        <img src={p.image_url} alt="" className="w-12 h-12 object-cover rounded-lg border border-slate-200" />
+                        <div className="relative w-12 h-12">
+                          <img src={p.image_url} alt="" className="w-12 h-12 object-contain rounded-lg border border-slate-200 bg-slate-50" />
+                          {Array.isArray(p.image_urls) && p.image_urls.length > 1 && (
+                            <span className="absolute -bottom-1 -right-1 bg-violet-600 text-white text-[9px] font-bold rounded-full px-1.5 py-0.5">
+                              {p.image_urls.length}
+                            </span>
+                          )}
+                        </div>
                       ) : (
                         <div className="w-12 h-12 rounded-lg bg-slate-100 flex items-center justify-center text-slate-400">
                           <ImagePlus className="w-4 h-4" />
@@ -420,91 +438,87 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
               </div>
 
               <div>
-                <label className="font-bold text-slate-700 block mb-1">Image</label>
-                <div className="flex gap-2 mb-2">
+                <label className="font-bold text-slate-700 block mb-1">Images</label>
+                <p className="text-[11px] text-slate-400 mb-2">
+                  Add one or more pictures. The first image is the cover; customers can swipe through the rest.
+                </p>
+
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    placeholder="https://example.com/image.jpg"
+                    value={urlDraft}
+                    onChange={(e) => setUrlDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddUrl();
+                      }
+                    }}
+                    className="flex-1 min-w-0 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-600/20"
+                  />
                   <button
                     type="button"
-                    onClick={() => setImageMode('url')}
-                    className={`px-3 py-1.5 rounded-lg text-[11px] font-bold border transition-colors ${
-                      imageMode === 'url'
-                        ? 'bg-violet-600 text-white border-violet-600'
-                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                    }`}
+                    onClick={handleAddUrl}
+                    className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl whitespace-nowrap"
                   >
-                    From URL
+                    Add URL
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setImageMode('upload')}
-                    className={`px-3 py-1.5 rounded-lg text-[11px] font-bold border transition-colors ${
-                      imageMode === 'upload'
-                        ? 'bg-violet-600 text-white border-violet-600'
-                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                    }`}
-                  >
-                    Upload file
-                  </button>
+                  <label className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl cursor-pointer font-bold whitespace-nowrap">
+                    {isUploading ? 'Uploading...' : 'Upload'}
+                    <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
+                  </label>
                 </div>
 
-                {imageMode === 'url' ? (
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      placeholder="https://example.com/image.jpg"
-                      value={urlDraft}
-                      onChange={(e) => {
-                        setUrlDraft(e.target.value);
-                        setPreviewError(false);
-                      }}
-                      className="flex-1 min-w-0 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-600/20"
-                    />
-                    <button
-                      type="button"
-                      onClick={handleUseUrl}
-                      className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl whitespace-nowrap"
-                    >
-                      Use URL
-                    </button>
+                {imageUrls.length > 0 ? (
+                  <div className="mt-3 grid grid-cols-3 gap-2">
+                    {imageUrls.map((url, index) => (
+                      <div
+                        key={url}
+                        className="relative rounded-xl overflow-hidden border border-slate-200 bg-slate-50 aspect-square"
+                      >
+                        {brokenImages[url] ? (
+                          <div className="absolute inset-0 flex items-center justify-center text-[10px] text-slate-400 text-center px-1 pb-6">
+                            Preview unavailable
+                          </div>
+                        ) : (
+                          <img
+                            src={url}
+                            alt=""
+                            className="w-full h-full object-contain"
+                            onError={() => setBrokenImages((prev) => ({ ...prev, [url]: true }))}
+                          />
+                        )}
+                        {index === 0 && (
+                          <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-violet-600 text-white text-[9px] font-bold">
+                            Cover
+                          </span>
+                        )}
+                        <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-1 p-1 bg-slate-900/55">
+                          {index !== 0 ? (
+                            <button
+                              type="button"
+                              onClick={() => makeCover(url)}
+                              className="text-[9px] font-bold text-white bg-white/20 hover:bg-white/30 rounded px-1.5 py-0.5"
+                            >
+                              Set cover
+                            </button>
+                          ) : (
+                            <span className="text-[9px] font-bold text-white/80">Image {index + 1}</span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => removeImage(url)}
+                            className="ml-auto text-[9px] font-bold text-white bg-rose-600/90 hover:bg-rose-600 rounded px-1.5 py-0.5"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 ) : (
-                  <div className="flex items-center gap-2">
-                    <label className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl cursor-pointer font-bold whitespace-nowrap">
-                      {isUploading ? 'Uploading...' : 'Choose image'}
-                      <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
-                    </label>
-                    <span className="text-[11px] text-slate-400">PNG, JPG or WebP · max 10 MB</span>
-                  </div>
-                )}
-
-                {imageUrl && (
-                  <div className="mt-3 flex items-center gap-3 bg-slate-50 border border-slate-200 rounded-xl p-2">
-                    {previewError ? (
-                      <div className="w-14 h-14 rounded-lg bg-slate-200 flex items-center justify-center text-[10px] text-slate-500 text-center px-1">
-                        Preview unavailable
-                      </div>
-                    ) : (
-                      <img
-                        src={imageUrl}
-                        alt="Image preview"
-                        className="w-14 h-14 rounded-lg object-cover border border-slate-200"
-                        onError={() => setPreviewError(true)}
-                      />
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <p className="text-[11px] text-slate-500 break-all line-clamp-2">{imageUrl}</p>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setImageUrl('');
-                          setUrlDraft('');
-                          setPreviewError(false);
-                        }}
-                        className="text-[11px] font-bold text-rose-600 hover:text-rose-700 mt-1"
-                      >
-                        Remove image
-                      </button>
-                    </div>
-                  </div>
+                  <p className="mt-3 text-[11px] text-slate-400">No images yet.</p>
                 )}
               </div>
 

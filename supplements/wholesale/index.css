@@ -244,7 +244,114 @@ input:focus { border-color: rgba(239, 68, 68, 0.7); }
   overflow: hidden;
 }
 
-.image-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.image-track {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.image-track::-webkit-scrollbar { display: none; }
+
+.image-slide {
+  position: relative;
+  flex: 0 0 100%;
+  height: 100%;
+  scroll-snap-align: center;
+  scroll-snap-stop: always;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* Light backdrop so the whole product is visible instead of being cropped. */
+  background: #f4f4f5;
+}
+
+.image-slide img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.image-slide.is-broken::after {
+  content: 'Image unavailable';
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #a1a1aa;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.image-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.88);
+  color: #18181b;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  z-index: 2;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+  transition: background 0.15s ease, opacity 0.15s ease;
+}
+
+.image-nav:hover { background: #ffffff; }
+.image-nav.prev { left: 8px; }
+.image-nav.next { right: 8px; }
+
+.image-dots {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 8px;
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.image-dot {
+  width: 7px;
+  height: 7px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(24, 24, 27, 0.3);
+  cursor: pointer;
+  pointer-events: auto;
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+
+.image-dot.active {
+  background: var(--red-light);
+  transform: scale(1.3);
+}
+
+/* Touch devices swipe natively, so arrows only add clutter there. */
+@media (hover: none) {
+  .image-nav { display: none; }
+}
 
 .image-wrap.no-image::after {
   content: 'BYBENS';

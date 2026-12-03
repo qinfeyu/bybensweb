@@ -58,11 +58,21 @@ async function saveConfig(patch) {
 }
 
 async function listProducts(includeInactive = false) {
-  const params = ["select=id,name,description,price,image_url,active,sort_order"];
-  if (!includeInactive) params.push("active=eq.true");
-  params.push("order=sort_order.asc,created_at.asc");
-  const url = `${SUPABASE_URL}/rest/v1/wholesale_products?${params.join("&")}`;
-  const res = await fetch(url, { headers: SB_HEADERS });
+  const buildUrl = (columns) => {
+    const params = [`select=${columns}`];
+    if (!includeInactive) params.push("active=eq.true");
+    params.push("order=sort_order.asc,created_at.asc");
+    return `${SUPABASE_URL}/rest/v1/wholesale_products?${params.join("&")}`;
+  };
+  const columns = "id,name,description,price,image_url,image_urls,active,sort_order";
+
+  let res = await fetch(buildUrl(columns), { headers: SB_HEADERS });
+  // Deploy-before-migration safety: image_urls may not exist yet.
+  if (res.status === 400) {
+    res = await fetch(buildUrl("id,name,description,price,image_url,active,sort_order"), {
+      headers: SB_HEADERS,
+    });
+  }
   if (!res.ok) throw new Error(`wholesale_products read failed (${res.status})`);
   const rows = await res.json().catch(() => []);
   return Array.isArray(rows) ? rows : [];

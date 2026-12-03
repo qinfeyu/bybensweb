@@ -55,12 +55,17 @@ function clearFailures(ip) {
 }
 
 function mapProduct(p, admin = false) {
+  // image_urls is the gallery (jsonb array); image_url is the legacy first image.
+  const stored = Array.isArray(p.image_urls) ? p.image_urls : [];
+  const imageUrls = stored.map((u) => String(u || "").trim()).filter(Boolean);
+  if (!imageUrls.length && p.image_url) imageUrls.push(String(p.image_url));
   const row = {
     id: String(p.id),
     name: String(p.name || ""),
     description: String(p.description || ""),
     price: Number(p.price || 0),
-    imageUrl: String(p.image_url || ""),
+    imageUrl: imageUrls[0] || "",
+    imageUrls,
   };
   if (admin) {
     row.active = p.active !== false;

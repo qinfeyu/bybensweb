@@ -36,6 +36,107 @@
     }
   }
 
+  function imageList(product) {
+    var urls = Array.isArray(product.imageUrls) ? product.imageUrls.filter(Boolean) : [];
+    if (!urls.length && product.imageUrl) urls = [String(product.imageUrl)];
+    return urls.map(function (url) { return String(url); });
+  }
+
+  function buildGallery(product) {
+    var imageWrap = document.createElement('div');
+    imageWrap.className = 'image-wrap';
+
+    var urls = imageList(product);
+    if (!urls.length) {
+      imageWrap.classList.add('no-image');
+      return imageWrap;
+    }
+
+    var track = document.createElement('div');
+    track.className = 'image-track';
+    track.setAttribute('role', 'group');
+    track.setAttribute('aria-label', 'Product pictures');
+
+    urls.forEach(function (url, index) {
+      var slide = document.createElement('div');
+      slide.className = 'image-slide';
+      var img = document.createElement('img');
+      img.src = url;
+      img.alt = String(product.name || '') + (urls.length > 1 ? ' - picture ' + (index + 1) : '');
+      img.loading = index === 0 ? 'eager' : 'lazy';
+      img.draggable = false;
+      img.onerror = function () {
+        slide.classList.add('is-broken');
+        img.remove();
+      };
+      slide.appendChild(img);
+      track.appendChild(slide);
+    });
+
+    imageWrap.appendChild(track);
+
+    if (urls.length > 1) {
+      var dots = [];
+      var current = 0;
+
+      var setActive = function (index) {
+        current = index;
+        dots.forEach(function (dot, i) {
+          dot.classList.toggle('active', i === index);
+          dot.setAttribute('aria-current', i === index ? 'true' : 'false');
+        });
+      };
+
+      var goTo = function (index) {
+        var target = Math.max(0, Math.min(urls.length - 1, index));
+        setActive(target);
+        track.scrollTo({ left: target * track.clientWidth, behavior: 'smooth' });
+      };
+
+      var syncDots = function () {
+        var width = track.clientWidth || 1;
+        var index = Math.max(0, Math.min(urls.length - 1, Math.round(track.scrollLeft / width)));
+        if (index !== current) setActive(index);
+      };
+
+      var prev = document.createElement('button');
+      prev.type = 'button';
+      prev.className = 'image-nav prev';
+      prev.setAttribute('aria-label', 'Previous picture');
+      prev.textContent = '\u2039';
+      prev.addEventListener('click', function () { goTo(current - 1); });
+
+      var next = document.createElement('button');
+      next.type = 'button';
+      next.className = 'image-nav next';
+      next.setAttribute('aria-label', 'Next picture');
+      next.textContent = '\u203A';
+      next.addEventListener('click', function () { goTo(current + 1); });
+
+      var dotWrap = document.createElement('div');
+      dotWrap.className = 'image-dots';
+      urls.forEach(function (_, index) {
+        var dot = document.createElement('button');
+        dot.type = 'button';
+        dot.className = 'image-dot' + (index === 0 ? ' active' : '');
+        dot.setAttribute('aria-label', 'Show picture ' + (index + 1));
+        dot.setAttribute('aria-current', index === 0 ? 'true' : 'false');
+        dot.addEventListener('click', function () { goTo(index); });
+        dotWrap.appendChild(dot);
+        dots.push(dot);
+      });
+
+      track.addEventListener('scroll', syncDots, { passive: true });
+      window.addEventListener('resize', syncDots);
+
+      imageWrap.appendChild(prev);
+      imageWrap.appendChild(next);
+      imageWrap.appendChild(dotWrap);
+    }
+
+    return imageWrap;
+  }
+
   function renderProducts(products) {
     productGrid.replaceChildren();
 
@@ -52,22 +153,7 @@
       var card = document.createElement('article');
       card.className = 'product-card';
 
-      var imageWrap = document.createElement('div');
-      imageWrap.className = 'image-wrap';
-      var url = String(product.imageUrl || '');
-      if (url) {
-        var img = document.createElement('img');
-        img.src = url;
-        img.alt = String(product.name || '');
-        img.loading = 'lazy';
-        img.onerror = function () {
-          imageWrap.replaceChildren();
-          imageWrap.classList.add('no-image');
-        };
-        imageWrap.appendChild(img);
-      } else {
-        imageWrap.classList.add('no-image');
-      }
+      var imageWrap = buildGallery(product);
 
       var body = document.createElement('div');
       body.className = 'product-body';

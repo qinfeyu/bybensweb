@@ -17,11 +17,28 @@ create table if not exists public.wholesale_products (
   name        text not null default '',
   description text not null default '',
   price       numeric not null default 0,
-  image_url   text not null default '',
+  image_url   text not null default '',            -- legacy cover image (first picture)
+  image_urls  jsonb not null default '[]'::jsonb,  -- ordered gallery; [0] is the cover
   active      boolean not null default true,
   sort_order  integer not null default 0,
   created_at  timestamptz not null default now()
 );
+
+-- Migration for deployments created before multi-image support.
+alter table public.wholesale_products
+  add column if not exists image_urls jsonb not null default '[]'::jsonb;
+
+-- Backfill the gallery from the legacy single image where no pictures exist yet.
+update public.wholesale_products
+  set image_urls = jsonb_build_array(image_url)
+  where coalesce(image_url, '') <> ''
+    and (image_urls is null or image_urls = '[]'::jsonb);
+
+-- Keep the legacy cover column pointing at the first gallery picture.
+update public.wholesale_products
+  set image_url = image_urls ->> 0
+  where coalesce(jsonb_array_length(image_urls), 0) > 0
+    and coalesce(image_url, '') = '';
 
 create index if not exists wholesale_products_active_order_idx
   on public.wholesale_products (active, sort_order, created_at);

@@ -260,6 +260,7 @@ export interface WholesaleProduct {
   description: string;
   price: number;
   image_url: string;
+  image_urls?: string[];
   active: boolean;
   sort_order: number;
   created_at?: string;

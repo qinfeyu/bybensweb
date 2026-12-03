@@ -709,16 +709,22 @@ export default function App() {
         } else if (wRes.ok) {
           const wData = await wRes.json();
           if (wData && wData.success) {
-            setWholesaleProducts((wData.products || []).map((p: any) => ({
-              id: String(p.id),
-              name: String(p.name || ''),
-              description: String(p.description || ''),
-              price: Number(p.price || 0),
-              image_url: String(p.imageUrl || ''),
-              active: p.active !== false,
-              sort_order: Number(p.sortOrder || 0),
-              created_at: p.created_at,
-            })));
+            setWholesaleProducts((wData.products || []).map((p: any) => {
+              const imageUrls = Array.isArray(p.imageUrls)
+                ? p.imageUrls.filter(Boolean)
+                : (p.imageUrl ? [String(p.imageUrl)] : []);
+              return {
+                id: String(p.id),
+                name: String(p.name || ''),
+                description: String(p.description || ''),
+                price: Number(p.price || 0),
+                image_url: String(p.imageUrl || imageUrls[0] || ''),
+                image_urls: imageUrls,
+                active: p.active !== false,
+                sort_order: Number(p.sortOrder || 0),
+                created_at: p.created_at,
+              };
+            }));
             setWholesaleConfig({
               linkKey: String((wData.config && wData.config.linkKey) || ''),
               hasPassword: Boolean(wData.config && wData.config.hasPassword),
@@ -1348,12 +1354,18 @@ export default function App() {
   // ── WHOLESALE CATALOGUE MUTATIONS ──
   const handleSaveWholesaleProduct = async (product: Partial<WholesaleProduct>) => {
     const id = product.id || `whs_${Date.now()}`;
+    const gallery = Array.isArray(product.image_urls)
+      ? product.image_urls.map((u) => String(u || '').trim()).filter(Boolean)
+      : [];
+    const cover = gallery[0] || String(product.image_url || '').trim();
+    const images = gallery.length ? gallery : (cover ? [cover] : []);
     const row = {
       id,
       name: String(product.name || '').trim(),
       description: String(product.description || '').trim(),
       price: Number(product.price) || 0,
-      image_url: String(product.image_url || ''),
+      image_url: cover,
+      image_urls: images,
       active: product.active !== false,
       sort_order: Number(product.sort_order) || 0,
     };
