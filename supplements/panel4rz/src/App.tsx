@@ -699,7 +699,7 @@ export default function App() {
       // 10b. Private wholesale catalogue + access settings (dedicated admin route,
       // never exposed through the public initial-data payload).
       try {
-        const wRes = await fetch('/api/wholesale-config', {
+        const wRes = await fetch('/api/config?wholesale=admin', {
           headers: getAdminAuthHeaders(),
           cache: 'no-store',
         });
@@ -1392,7 +1392,7 @@ export default function App() {
   };
 
   const handleWholesaleAccessAction = async (action: 'setPassword' | 'rotateLink', password?: string) => {
-    const res = await fetch('/api/wholesale-config', {
+    const res = await fetch('/api/config?wholesale=admin', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...getAdminAuthHeaders() },
       body: JSON.stringify({ action, password }),

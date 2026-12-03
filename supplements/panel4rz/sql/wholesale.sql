@@ -2,9 +2,11 @@
 -- Run once in the Supabase SQL editor, then: notify pgrst, 'reload schema';
 --
 -- Product writes go through /api/admin-mutate with the service role.
--- Password/link changes go through /api/wholesale-config (admin auth), which
--- stores only a scrypt hash. No anon policies are granted: all reads happen
--- server-side via /api/wholesale-products (cookie gate) or admin routes.
+-- Password/link changes go through /api/config?wholesale=admin (admin auth),
+-- which stores only a scrypt hash. No anon policies are granted: all reads
+-- happen server-side via /api/config?wholesale=products (cookie gate) or admin
+-- routes. Wholesale endpoints share the existing /api/config function to stay
+-- within the Vercel Hobby 12-function limit.
 --
 -- Vercel env var required in addition to Supabase env vars:
 --   WHOLESALE_SESSION_SECRET   (long random string used to sign access cookies)

@@ -106,7 +106,7 @@
 
   async function loadCatalog() {
     try {
-      var res = await fetch('/api/wholesale-products', {
+      var res = await fetch('/api/config?wholesale=products', {
         credentials: 'same-origin',
         cache: 'no-store',
       });
@@ -146,7 +146,7 @@
     setStatus('');
 
     try {
-      var res = await fetch('/api/wholesale-unlock', {
+      var res = await fetch('/api/config?wholesale=unlock', {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
