@@ -2658,11 +2658,36 @@ setGiftConfig(config);
       date: existing?.date || preorderData.date || new Date().toISOString()
     };
 
-    // Deduct stock for new preorders, or adjust for edits
+    // Stock rule: creating a pre-order reserves its units; removing/reducing
+    // never gives stock back, and editing only reserves a net increase.
     const oldItemRows = existingItems;
     if (existing) {
-      await adjustInventoryAndProductStock(oldItemRows, +1);
-      await adjustInventoryAndProductStock(newItems, -1);
+      // Match by product identity, not line id — a removed line re-added with
+      // the same product gets a new id but must not be deducted twice.
+      const stockLineKey = (it: any) => [
+        String(it.product_id || it.product_name || '').trim().toLowerCase(),
+        String(it.variant || '').trim().toLowerCase(),
+        String(it.flavor || '').trim().toLowerCase()
+      ].join('|');
+      const stockQtys = (rows: any[]) => {
+        const map = new Map<string, { qty: number; sample: any }>();
+        rows.forEach(r => {
+          const key = stockLineKey(r);
+          const cur = map.get(key) || { qty: 0, sample: r };
+          cur.qty += Math.max(0, Number(r.qty) || 0);
+          map.set(key, cur);
+        });
+        return map;
+      };
+
+      const oldQtys = stockQtys(oldItemRows);
+      const newQtys = stockQtys(newItems);
+      const increases = Array.from(newQtys.entries())
+        .map(([, cur]) => ({ cur, delta: cur.qty - (oldQtys.get(stockLineKey(cur.sample))?.qty || 0) }))
+        .filter(x => x.delta > 0)
+        .map(({ cur, delta }) => ({ ...cur.sample, qty: delta }));
+
+      if (increases.length > 0) await adjustInventoryAndProductStock(increases, -1);
     } else {
       await adjustInventoryAndProductStock(newItems, -1);
     }
@@ -2977,13 +3002,8 @@ setGiftConfig(config);
     if (collected > 0) await adjustDzdBudget(-collected);
     await removeOrderForPreorder(preorderId);
 
-    // Only the unfulfilled remainder is still reserved — fulfilled units are sold.
-    const remainingItems = itemsForPre
-      .map(i => ({ ...i, qty: Math.max(0, preorderItemQty(i) - preorderItemFulfilledQty(i)) }))
-      .filter(i => i.qty > 0);
-    if (remainingItems.length > 0) {
-      await adjustInventoryAndProductStock(remainingItems, +1);
-    }
+    // Stock is reserved once at creation and never returned: deleting a
+    // pre-order (like removing a line from it) must not increase inventory.
 
     try {
       await supabase.from('pre_order_items').delete().eq('pre_order_id', preorderId);

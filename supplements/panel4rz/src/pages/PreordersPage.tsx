@@ -1000,7 +1000,7 @@ export const PreordersPage: React.FC<PreordersPageProps> = ({
                         </button>
                         <button
                           onClick={() => {
-                            if (confirm(`Delete pre-order for ${p.customer_name}?`)) onDeletePreorder(p.id);
+                            if (confirm(`Delete pre-order for ${p.customer_name}?\nInventory stock reserved for this pre-order will NOT be restored.`)) onDeletePreorder(p.id);
                           }}
                           className="p-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-lg"
                         >
@@ -1169,6 +1169,9 @@ export const PreordersPage: React.FC<PreordersPageProps> = ({
                     + Add Item Row
                   </button>
                 </div>
+                <p className="text-[10px] text-slate-400 mt-1">
+                  Stock is reserved when a pre-order is created. Removing a line or lowering its qty does not return stock to inventory; adding units reserves only the increase.
+                </p>
 
                 {/* Inventory Type Filter (matches Inventory tabs) */}
                 <div className="flex flex-wrap items-center gap-2 mb-2">
