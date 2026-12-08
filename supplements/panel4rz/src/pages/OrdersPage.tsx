@@ -301,9 +301,13 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
       });
       const data = await res.json();
       if (data.success) {
-        showToast?.("Successfully added to Ecotrack!", "success");
+        const trackingCode: string = data?.data?.tracking || data?.data?.tracking_id || "";
+        if (trackingCode) {
+          setSelectedOrder(prev => prev && prev.id === order.id ? { ...prev, packers_tracking_id: trackingCode } : prev);
+        }
+        showToast?.(trackingCode ? `Added to Packers — tracking ${trackingCode}` : "Successfully added to Packers!", "success");
       } else {
-        let errorMsg = data.error || "Unknown Ecotrack error";
+        let errorMsg = data.error || "Unknown Packers error";
         if (data.details && typeof data.details === 'object') {
           const msgs: string[] = [];
           for (const [key, val] of Object.entries(data.details)) {
@@ -314,14 +318,14 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
             }
           }
           if (msgs.length > 0) {
-            errorMsg = `Ecotrack Validation: ${msgs.join(' | ')}`;
+            errorMsg = `Packers Validation: ${msgs.join(' | ')}`;
           }
         }
         showToast?.(errorMsg, "error");
-        console.error("Ecotrack error details:", data.details);
+        console.error("Packers error details:", data.details);
       }
     } catch (err: any) {
-      showToast?.(`Failed to send to Ecotrack: ${err.message}`, "error");
+      showToast?.(`Failed to send to Packers: ${err.message}`, "error");
     } finally {
       setSubmittingEcotrack(false);
     }
@@ -1392,7 +1396,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                 </div>
               </div>
 
-              {/* Bottom Action Bar: Print Invoice, Ecotrack & Delete Order */}
+              {/* Bottom Action Bar: Print Invoice, Packers & Delete Order */}
               <div className="flex items-center justify-between gap-3 pt-3 border-t border-slate-100 flex-wrap">
                 <button
                   onClick={() => handlePrintInvoice(selectedOrder)}
@@ -1412,7 +1416,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                   ) : (
                     <Truck className="w-4 h-4" />
                   )}
-                  <span>{submittingEcotrack ? 'Sending...' : '📦 Add to Ecotrack'}</span>
+                  <span>{submittingEcotrack ? 'Sending...' : '📦 Add to Packers'}</span>
                 </button>
 
                 <button

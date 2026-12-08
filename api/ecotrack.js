@@ -1,5 +1,30 @@
 const ECOTRACK_API_TOKEN = process.env.ECOTRACK_API_TOKEN || "";
-const ECOTRACK_API_URL = process.env.ECOTRACK_API_URL || "https://app.ecotrack.dz/api/v1/create/order";
+
+// Packers runs on the Ecotrack platform, so only the tenant host changed; paths and
+// payloads are the same. ECOTRACK_API_URL accepts either the full create-order URL
+// (legacy form) or just the tenant origin.
+function normalizeEcotrackBase(value) {
+  let base = String(value || "").trim().replace(/\/+$/, "");
+  if (!base) return "";
+  base = base.replace(/\/create\/orders?$/i, "");
+  if (!/\/api\/v\d+$/i.test(base)) base = `${base}/api/v1`;
+  return base;
+}
+
+const ECOTRACK_BASE_URL = normalizeEcotrackBase(
+  process.env.ECOTRACK_API_URL || "https://packers.ecotrack.dz/api/v1/create/order",
+);
+
+// Previous carrier. Only used to look up orders dispatched before the switch, and
+// only when the old token is still configured.
+const ECOTRACK_LEGACY_API_TOKEN = process.env.ECOTRACK_LEGACY_API_TOKEN || "";
+const ECOTRACK_LEGACY_BASE_URL = normalizeEcotrackBase(
+  process.env.ECOTRACK_LEGACY_API_URL || "https://app.ecotrack.dz/api/v1/create/order",
+);
+
+const ecotrackUrl = (path) => `${ECOTRACK_BASE_URL}/${path}`;
+const legacyEcotrackUrl = (path) => `${ECOTRACK_LEGACY_BASE_URL}/${path}`;
+
 const SUPABASE_URL = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
 const SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY || process.env.SUPABASE_ANON_KEY;
 
@@ -83,26 +108,31 @@ async function handleGet(req, res) {
       return res.status(500).json({ success: false, error: "Database configuration missing." });
     }
 
-    // 1. Fetch order from Supabase
-    const sbRes = await fetch(`${SUPABASE_URL}/rest/v1/orders?id=eq.${encodeURIComponent(orderId)}&select=id,phone,status,ecotrack_id&limit=1`, {
-      headers: {
-        "apikey": SUPABASE_KEY,
-        "Authorization": `Bearer ${SUPABASE_KEY}`
-      }
-    });
-    let orders = await sbRes.json().catch(() => []);
-
-    // If 'ecotrack_id' column doesn't exist, Supabase returns an error object, not an array.
-    if (!Array.isArray(orders)) {
-      // Fallback: try fetching without ecotrack_id to at least verify the order exists
-      const fallbackRes = await fetch(`${SUPABASE_URL}/rest/v1/orders?id=eq.${encodeURIComponent(orderId)}&select=id,phone,status&limit=1`, {
-        headers: { "apikey": SUPABASE_KEY, "Authorization": `Bearer ${SUPABASE_KEY}` }
+    // 1. Fetch order from Supabase. packers_tracking_id is newer than ecotrack_id,
+    // so fall back to narrower select lists if the column has not been added yet.
+    const orderSelects = [
+      "id,phone,status,packers_tracking_id,ecotrack_id",
+      "id,phone,status,ecotrack_id",
+      "id,phone,status",
+    ];
+    let orders = null;
+    for (const select of orderSelects) {
+      const sbRes = await fetch(`${SUPABASE_URL}/rest/v1/orders?id=eq.${encodeURIComponent(orderId)}&select=${select}&limit=1`, {
+        headers: {
+          "apikey": SUPABASE_KEY,
+          "Authorization": `Bearer ${SUPABASE_KEY}`
+        }
       });
-      orders = await fallbackRes.json().catch(() => []);
-      
-      if (!Array.isArray(orders)) {
-        return res.status(500).json({ success: false, error: "Database error. Please ensure the ecotrack_id column is created." });
+      const rows = await sbRes.json().catch(() => null);
+      // PostgREST returns an error object (not an array) for unknown columns.
+      if (Array.isArray(rows)) {
+        orders = rows;
+        break;
       }
+    }
+
+    if (!Array.isArray(orders)) {
+      return res.status(500).json({ success: false, error: "Database error. Please ensure the packers_tracking_id column is created." });
     }
 
     if (orders.length === 0) {
@@ -168,9 +198,12 @@ async function handleGet(req, res) {
       });
     }
 
-    // 3. Check if tracking ID exists
-    const trackingId = order.ecotrack_id;
-    if (!trackingId) {
+    // 3. Resolve the tracking number. New dispatches live in packers_tracking_id;
+    // ecotrack_id holds numbers issued by the previous carrier.
+    const packersTrackingId = order.packers_tracking_id || null;
+    const legacyTrackingId = order.ecotrack_id || null;
+
+    if (!packersTrackingId && !legacyTrackingId) {
       return res.status(200).json({
         success: true,
         tracking: null,
@@ -179,19 +212,43 @@ async function handleGet(req, res) {
       });
     }
 
-    if (!ECOTRACK_API_TOKEN) {
+    // Orders dispatched before the carrier switch only resolve when the old token is
+    // still configured. Otherwise report "processing" rather than an error.
+    const useLegacy = !packersTrackingId;
+    if (useLegacy && !ECOTRACK_LEGACY_API_TOKEN) {
+      return res.status(200).json({
+        success: true,
+        tracking: null,
+        message: "Your order is being processed and has not been dispatched to the delivery company yet.",
+        status: order.status
+      });
+    }
+
+    const trackingId = useLegacy ? legacyTrackingId : packersTrackingId;
+    const trackingToken = useLegacy ? ECOTRACK_LEGACY_API_TOKEN : ECOTRACK_API_TOKEN;
+    if (!trackingToken) {
       return res.status(500).json({ success: false, error: "Ecotrack API not configured." });
     }
 
-    // 4. Fetch tracking from Ecotrack
-    const trackingUrl = ECOTRACK_API_URL.replace('/create/order', '/get/tracking/info');
-    const etRes = await fetch(`${trackingUrl}?tracking=${trackingId}`, {
+    // 4. Fetch tracking from the carrier
+    const trackingUrl = useLegacy ? legacyEcotrackUrl("get/tracking/info") : ecotrackUrl("get/tracking/info");
+    const etRes = await fetch(`${trackingUrl}?tracking=${encodeURIComponent(trackingId)}`, {
       method: "GET",
       headers: {
-        "Authorization": `Bearer ${ECOTRACK_API_TOKEN}`
+        "Authorization": `Bearer ${trackingToken}`
       }
     });
-    
+
+    // A tracking number the carrier has not scanned in yet is not an error.
+    if (etRes.status === 404) {
+      return res.status(200).json({
+        success: true,
+        tracking: null,
+        message: "Tracking information is not available yet.",
+        status: order.status
+      });
+    }
+
     if (!etRes.ok) {
       return res.status(etRes.status).json({ success: false, error: "Failed to fetch tracking details from delivery provider." });
     }
@@ -201,6 +258,7 @@ async function handleGet(req, res) {
     return res.status(200).json({
       success: true,
       trackingId: trackingId,
+      carrier: useLegacy ? "legacy" : "packers",
       trackingData: etData
     });
 
@@ -247,7 +305,7 @@ async function handlePost(req, res) {
       return formParams;
     };
 
-    let response = await fetch(ECOTRACK_API_URL, {
+    let response = await fetch(ecotrackUrl("create/order"), {
       method: "POST",
       headers: {
         "Content-Type": "application/x-www-form-urlencoded",
@@ -262,8 +320,7 @@ async function handlePost(req, res) {
     const communeError = !response.ok && response.status === 422 && JSON.stringify(data || "").toLowerCase().includes("commune");
     if (communeError) {
       try {
-        const communesUrl = ECOTRACK_API_URL.replace('/create/order', '/get/communes');
-        const resComm = await fetch(`${communesUrl}?api_token=${ECOTRACK_API_TOKEN}&wilaya_id=${payload.code_wilaya}`, {
+        const resComm = await fetch(`${ecotrackUrl("get/communes")}?api_token=${ECOTRACK_API_TOKEN}&wilaya_id=${payload.code_wilaya}`, {
           headers: { "Authorization": `Bearer ${ECOTRACK_API_TOKEN}` }
         });
         const commData = await resComm.json().catch(() => null);
@@ -291,7 +348,7 @@ async function handlePost(req, res) {
         // Retry with corrected commune
         if (correctedCommune) {
           payload.commune = correctedCommune;
-          response = await fetch(ECOTRACK_API_URL, {
+          response = await fetch(ecotrackUrl("create/order"), {
             method: "POST",
             headers: {
               "Content-Type": "application/x-www-form-urlencoded",
@@ -314,13 +371,22 @@ async function handlePost(req, res) {
     if (!response.ok) {
       return res.status(400).json({ 
         success: false, 
-        error: `Provider API Error (${response.status}): ${data?.message || data?.error || 'Endpoint not found or invalid payload. Check ECOTRACK_API_URL.'}`,
+        error: `Provider API Error (${response.status}): ${data?.message || data?.error || 'Endpoint not found or invalid payload. Check ECOTRACK_API_URL / ECOTRACK_API_TOKEN.'}`,
         details: data 
       });
     }
 
-    // Attempt to save tracking ID to Supabase (assuming 'ecotrack_id' column exists)
-    if (data && data.tracking) {
+    // Save the Packers tracking number to Supabase. Older carriers used ecotrack_id,
+    // which is left untouched so pre-switch orders keep their history.
+    const trackingCode = data?.tracking || data?.tracking_id || "";
+    if (!trackingCode) {
+      console.warn("[ecotrack] Order created but no tracking number was returned", {
+        reference: payload.reference,
+        response: data,
+      });
+    }
+
+    if (trackingCode) {
       if (SUPABASE_URL && SUPABASE_KEY && payload.reference) {
         await fetch(`${SUPABASE_URL}/rest/v1/orders?id=eq.${encodeURIComponent(payload.reference)}`, {
           method: "PATCH",
@@ -329,7 +395,7 @@ async function handlePost(req, res) {
             "apikey": SUPABASE_KEY,
             "Authorization": `Bearer ${SUPABASE_KEY}`
           },
-          body: JSON.stringify({ ecotrack_id: data.tracking })
+          body: JSON.stringify({ packers_tracking_id: trackingCode })
         }).catch(() => null);
       }
     }

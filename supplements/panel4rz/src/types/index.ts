@@ -167,6 +167,10 @@ export interface Order {
   date?: string;
   promoCode?: string;
   promoDiscount?: number;
+  /** Legacy carrier tracking number (orders dispatched before the Packers switch). */
+  ecotrack_id?: string;
+  /** Packers tracking number, written by /api/ecotrack after dispatch. */
+  packers_tracking_id?: string;
 }
 
 export interface PreOrderItem {
