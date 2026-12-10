@@ -2,6 +2,11 @@
 -- The storefront now also renders inline images, so this is a size/performance cleanup.
 -- Originals were exported before generating this file.
 -- Generated 2026-12-10T14:38:49.840Z
+--
+-- APPLIED to production on 2026-12-10: 35/35 rows updated and verified
+-- (0 products still contain "data:image"). Re-running is harmless/idempotent.
+-- Converts 35 inline images (~1.94M chars) into 35 Cloudinary URLs (~5.5K chars),
+-- stored under bybens-nutritional-facts/ and bybens-descriptions/.
 
 BEGIN;
 
