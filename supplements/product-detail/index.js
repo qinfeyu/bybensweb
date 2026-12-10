@@ -3447,6 +3447,10 @@
         "canvas", "applet", "frame", "frameset", "portal", "title", "head",
       ]);
       const SAFE_RICH_URL = /^(https?:\/\/|\/\/|\/)/i;
+      // Admin editors paste screenshots as inline base64 images. Those are safe
+      // to render, but only for raster formats and only on <img src> (never on
+      // href, CSS url() or anything script-adjacent).
+      const SAFE_RICH_INLINE_IMG = /^data:image\/(?:png|jpe?g|gif|webp|avif|bmp);base64,[a-z0-9+/=\s]+$/i;
       const SAFE_STYLE_DECL = new Set([
         "text-align", "vertical-align", "border", "border-collapse", "border-spacing",
         "padding", "margin", "width", "height", "max-width", "color",
@@ -3454,8 +3458,10 @@
         "text-decoration", "white-space", "border-color", "border-style", "border-width",
       ]);
 
-      function safeRichUrl(value) {
-        return SAFE_RICH_URL.test(String(value || "").trim());
+      function safeRichUrl(value, allowInlineImage) {
+        const v = String(value || "").trim();
+        if (SAFE_RICH_URL.test(v)) return true;
+        return Boolean(allowInlineImage) && SAFE_RICH_INLINE_IMG.test(v);
       }
 
       function sanitizeRichStyle(value) {
@@ -3503,7 +3509,7 @@
               } else if (name === "href" && tag === "a") {
                 if (safeRichUrl(value)) out.setAttribute("href", value);
               } else if (name === "src" && tag === "img") {
-                if (safeRichUrl(value)) out.setAttribute("src", value);
+                if (safeRichUrl(value, true)) out.setAttribute("src", value);
               } else if ((name === "alt" || name === "title" || name === "width" ||
                           name === "height" || name === "colspan" || name === "rowspan") &&
                          !/[\x00-\x1f<>"']/.test(value)) {

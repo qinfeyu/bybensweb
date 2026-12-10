@@ -198,20 +198,57 @@ const RichTextEditor: React.FC<{
     if (editorRef.current) onChange(editorRef.current.innerHTML);
   };
 
-  const handleInlineImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const insertImageAtCursor = (url: string) => {
+    editorRef.current?.focus();
+    const imgHtml = `<img src="${url}" alt="">`;
+    const inserted = document.execCommand('insertHTML', false, imgHtml);
+    if (!inserted && editorRef.current) {
+      editorRef.current.insertAdjacentHTML('beforeend', imgHtml);
+    }
+    if (editorRef.current) onChange(editorRef.current.innerHTML);
+  };
 
+  const uploadAndInsertImage = async (file: File) => {
+    if (!file.type.startsWith('image/')) return;
     setIsUploadingImg(true);
     try {
       const url = await uploadToCloudinary(file);
-      format('insertImage', url);
+      insertImageAtCursor(url);
     } catch (err: any) {
       alert("Image upload error: " + err.message);
     } finally {
       setIsUploadingImg(false);
+    }
+  };
+
+  const handleInlineImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    try {
+      await uploadAndInsertImage(file);
+    } finally {
       e.target.value = "";
     }
+  };
+
+  // Pasting/dropping a screenshot would otherwise inline a base64 data URI,
+  // which balloons the row and is rejected by the storefront renderer.
+  const handlePaste = async (e: React.ClipboardEvent<HTMLDivElement>) => {
+    const imageItem = Array.from(e.clipboardData?.items || []).find((item) =>
+      item.type.startsWith('image/')
+    );
+    const file = imageItem?.getAsFile();
+    if (!file) return;
+    e.preventDefault();
+    await uploadAndInsertImage(file);
+  };
+
+  const handleDrop = async (e: React.DragEvent<HTMLDivElement>) => {
+    const file = Array.from(e.dataTransfer?.files || []).find((f) => f.type.startsWith('image/'));
+    if (!file) return;
+    e.preventDefault();
+    await uploadAndInsertImage(file);
   };
 
   return (
@@ -244,6 +281,13 @@ const RichTextEditor: React.FC<{
         ref={editorRef}
         contentEditable
         onInput={(e) => onChange(e.currentTarget.innerHTML)}
+        onPaste={handlePaste}
+        onDrop={handleDrop}
+        onDragOver={(e) => {
+          if (Array.from(e.dataTransfer?.items || []).some((it) => it.type.startsWith('image/'))) {
+            e.preventDefault();
+          }
+        }}
         dangerouslySetInnerHTML={{ __html: value || '' }}
         className="p-3 text-xs text-slate-900 min-h-[90px] max-h-[300px] overflow-y-auto focus:outline-none space-y-2 [&_img]:max-w-full [&_img]:rounded-lg [&_img]:shadow-sm [&_img]:my-2"
       />
@@ -735,6 +779,32 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
     return minStock === Infinity ? 0 : Math.max(0, minStock);
   };
 
+  // Re-host any leftover inline base64 images on Cloudinary so the product row
+  // (and the storefront payload) stays small. Falls back to the original markup
+  // when an upload fails.
+  const hostInlineImages = async (html?: string): Promise<string> => {
+    const source = html || '';
+    if (source.indexOf('src="data:image/') === -1) return source;
+    const inlineSources = Array.from(
+      source.matchAll(/src="(data:image\/[^"]+)"/gi)
+    ).map((m) => m[1]);
+    let out = source;
+    for (const dataUri of inlineSources) {
+      try {
+        const blob = await (await fetch(dataUri)).blob();
+        const ext = (blob.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
+        const file = new File([blob], `inline-${Date.now()}.${ext}`, {
+          type: blob.type || 'image/png'
+        });
+        const url = await uploadToCloudinary(file);
+        out = out.split(`src="${dataUri}"`).join(`src="${url}"`);
+      } catch {
+        /* keep the inline image if Cloudinary is unavailable */
+      }
+    }
+    return out;
+  };
+
   const handleSave = async () => {
     if (!editingProduct?.name?.trim()) {
       showToast("Product name is required", "error");
@@ -799,6 +869,9 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
 
     const payload: Product = {
       ...(editingProduct as Product),
+      description: await hostInlineImages(editingProduct.description),
+      nutritionalFacts: await hostInlineImages(editingProduct.nutritionalFacts),
+      benefits: await hostInlineImages(editingProduct.benefits),
       price: isBundle ? Number(editingProduct.price || 0) : editingProduct.price,
       imageUrl: imageUrls,
       categoryIds: selectedCatIds,
