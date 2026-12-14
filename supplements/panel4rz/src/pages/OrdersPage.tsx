@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { Order, InventoryItem, Product } from '../types';
+import { Order, InventoryItem, Product, DeliveryPrice } from '../types';
 import { calculateOrderProfit } from '../lib/calculations';
-import { ShoppingBag, Search, Eye, Trash2, CheckCircle2, Clock, Truck, XCircle, X, Filter, Printer, MapPin, User, Calendar, Copy, Check, MessageCircle, Edit3 } from 'lucide-react';
+import { ShoppingBag, Search, Eye, Trash2, CheckCircle2, Clock, Truck, XCircle, X, Filter, Printer, MapPin, User, Calendar, Copy, Check, MessageCircle, Edit3, Plus } from 'lucide-react';
 import { PhoneContactAction } from '../components/PhoneContactAction';
 import { WhatsAppTemplates, getWhatsAppUrl } from '../lib/whatsapp';
 
@@ -56,9 +56,23 @@ interface OrdersPageProps {
   orders: Order[];
   inventoryItems: InventoryItem[];
   products: Product[];
+  deliveryPrices: DeliveryPrice[];
   onUpdateStatus: (orderId: string, status: Order['status']) => Promise<void>;
   onDeleteOrder: (orderId: string) => Promise<void>;
   onEditOrderItems: (orderId: string, newItems: any[]) => Promise<{ subtotal: number; total: number }>;
+  onAddOrder: (payload: {
+    firstName: string;
+    phone: string;
+    address: string;
+    wilaya: string;
+    commune: string;
+    deliveryType: 'home' | 'office';
+    deliveryCost: number;
+    discount: number;
+    items: any[];
+    subtotal: number;
+    total: number;
+  }) => Promise<void>;
   onLogPayment?: (orderId: string, amount: number, markFullyPaid?: boolean) => Promise<void>;
   showToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
   defaultEurRate: number;
@@ -147,9 +161,11 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
   orders,
   inventoryItems,
   products,
+  deliveryPrices,
   onUpdateStatus,
   onDeleteOrder,
   onEditOrderItems,
+  onAddOrder,
   onLogPayment,
   showToast,
   defaultEurRate
@@ -160,6 +176,22 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
 
   const [selectedOrderIds, setSelectedOrderIds] = useState<string[]>([]);
+
+  // ─── ADD ORDER MODE ───
+  const [isAddOrderOpen, setIsAddOrderOpen] = useState(false);
+  const [isSavingNewOrder, setIsSavingNewOrder] = useState(false);
+  const [newOrderForm, setNewOrderForm] = useState({
+    firstName: '',
+    phone: '',
+    address: '',
+    wilaya: '',
+    commune: '',
+    deliveryType: 'home' as 'home' | 'office',
+    deliveryCost: 0,
+    discount: 0,
+  });
+  const [newOrderItems, setNewOrderItems] = useState<any[]>([]);
+  const [newOrderQuery, setNewOrderQuery] = useState('');
 
   // ── EDIT ITEMS MODE ──
   const [editingItems, setEditingItems] = useState(false);
@@ -267,6 +299,134 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
       });
     return [...inv, ...cats].slice(0, 12);
   })();
+
+  const resetNewOrderForm = () => {
+    setNewOrderForm({
+      firstName: '',
+      phone: '',
+      address: '',
+      wilaya: '',
+      commune: '',
+      deliveryType: 'home',
+      deliveryCost: 0,
+      discount: 0,
+    });
+    setNewOrderItems([]);
+    setNewOrderQuery('');
+  };
+
+  const openAddOrder = () => {
+    resetNewOrderForm();
+    setIsAddOrderOpen(true);
+  };
+
+  const closeAddOrder = () => {
+    if (isSavingNewOrder) return;
+    setIsAddOrderOpen(false);
+  };
+
+  const getDeliveryPriceForWilaya = (wilaya: string, type: 'home' | 'office') => {
+    const target = String(wilaya || '').trim().toLowerCase();
+    if (!target) return 0;
+    const row = (deliveryPrices || []).find(dp => String(dp.wilaya || '').trim().toLowerCase() === target);
+    if (!row) return 0;
+    const val = type === 'office' ? row.office_price : row.home_price;
+    return Math.max(0, Number(val) || 0);
+  };
+
+  const setNewOrderField = (patch: Partial<typeof newOrderForm>) => {
+    setNewOrderForm(prev => {
+      const next = { ...prev, ...patch };
+      // Auto-fill delivery price when wilaya/type changes, unless user is manually editing deliveryCost alone
+      const wilayaChanged = patch.wilaya !== undefined && patch.wilaya !== prev.wilaya;
+      const typeChanged = patch.deliveryType !== undefined && patch.deliveryType !== prev.deliveryType;
+      if ((wilayaChanged || typeChanged) && patch.deliveryCost === undefined) {
+        next.deliveryCost = getDeliveryPriceForWilaya(next.wilaya, next.deliveryType);
+      }
+      return next;
+    });
+  };
+
+  const newOrderAddResults = (() => {
+    const q = newOrderQuery.trim().toLowerCase();
+    if (!q) return [];
+    const inv = inventoryItems.filter(i => i.id.toLowerCase().includes(q) || i.name.toLowerCase().includes(q) || (i.brand || '').toLowerCase().includes(q))
+      .map(i => ({
+        productId: i.id,
+        name: `${i.brand ? i.brand + ' - ' : ''}${i.name}`,
+        variant: i.variant_spec || i.size || 'Standard',
+        flavor: '',
+        price: Number(i.retail_dzd) || 0
+      }));
+    const cats = products.filter(p => p.status === 'active' && (p.name.toLowerCase().includes(q) || (p.brand || '').toLowerCase().includes(q)))
+      .slice(0, 8)
+      .map(p => {
+        const v = Array.isArray(p.variants) && p.variants.length > 0 ? p.variants[0] : (p as any).variants || {};
+        const vLabel = typeof v === 'string' ? v : (v.label || (v.weight ? `${v.weight}${v.unit || ''}` : v.name || v.sku || 'Standard'));
+        const firstFlavor = Array.isArray(p.flavors) && p.flavors.length > 0
+          ? (typeof p.flavors[0] === 'object' ? String(p.flavors[0].name || '') : String(p.flavors[0]))
+          : '';
+        return {
+          productId: p.id,
+          name: `${p.brand ? p.brand + ' - ' : ''}${p.name}`,
+          variant: String(vLabel || ''),
+          flavor: firstFlavor,
+          price: Number(v.price) || Number(p.variants?.[0]?.price) || Number((p as any).price) || 0
+        };
+      });
+    return [...inv, ...cats].slice(0, 12);
+  })();
+
+  const addNewOrderItem = (line: any) => {
+    setNewOrderItems(prev => [...prev, { ...line, qty: 1 }]);
+    setNewOrderQuery('');
+  };
+  const removeNewOrderItem = (idx: number) => setNewOrderItems(prev => prev.filter((_, i) => i !== idx));
+  const newOrderItemQty = (idx: number, delta: number) => {
+    setNewOrderItems(prev => prev.map((it, i) => i === idx ? { ...it, qty: Math.max(1, (Number(it.qty) || 1) + delta) } : it));
+  };
+
+  const newOrderSubtotal = newOrderItems.reduce((s, it) => s + (lineUnitPrice(it) * (Number(it.qty) || 1)), 0);
+  const newOrderDeliveryCost = Math.max(0, Number(newOrderForm.deliveryCost) || 0);
+  const newOrderDiscount = Math.max(0, Number(newOrderForm.discount) || 0);
+  const newOrderTotal = Math.max(0, newOrderSubtotal + newOrderDeliveryCost - newOrderDiscount);
+
+  const submitNewOrder = async () => {
+    const fullName = newOrderForm.firstName.trim();
+    const phone = newOrderForm.phone.trim();
+    if (!fullName) { showToast('Full name is required', 'error'); return; }
+    if (!phone) { showToast('Phone number is required', 'error'); return; }
+    if (newOrderItems.length === 0) { showToast('Add at least one product', 'error'); return; }
+    if (isSavingNewOrder) return;
+    setIsSavingNewOrder(true);
+    try {
+      const normalizedItems = newOrderItems.map(it => {
+        const qty = Math.max(1, Number(it.qty) || 1);
+        const unitPrice = lineUnitPrice(it);
+        return { ...it, qty, unitPrice, price: unitPrice, lineTotal: unitPrice * qty };
+      });
+      await onAddOrder({
+        firstName: fullName,
+        phone,
+        address: newOrderForm.address.trim(),
+        wilaya: newOrderForm.wilaya.trim(),
+        commune: newOrderForm.commune.trim(),
+        deliveryType: newOrderForm.deliveryType,
+        deliveryCost: newOrderDeliveryCost,
+        discount: newOrderDiscount,
+        items: normalizedItems,
+        subtotal: newOrderSubtotal,
+        total: newOrderTotal,
+      });
+      setIsAddOrderOpen(false);
+      resetNewOrderForm();
+    } catch (e: any) {
+      console.error('Add order failed', e);
+      showToast(e?.message || 'Failed to create order', 'error');
+    } finally {
+      setIsSavingNewOrder(false);
+    }
+  };
 
   const editTotals = editingItems && selectedOrder ? computeTotals(editItems) : null;
   const editChanged = editingItems && selectedOrder ?
@@ -565,7 +725,169 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
           <h1 className="text-xl font-bold text-slate-900 tracking-tight">Orders Manager</h1>
           <p className="text-xs text-slate-500 mt-0.5">Track POS checkout sales, store orders, status updates, and net benefits.</p>
         </div>
+        <button
+          onClick={openAddOrder}
+          className="inline-flex items-center gap-2 px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-sm font-bold shadow-sm transition-colors self-start sm:self-auto"
+        >
+          <Plus className="w-4 h-4" />
+          Add Order
+        </button>
       </div>
+
+      {isAddOrderOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm" onClick={(e) => { if (e.target === e.currentTarget) closeAddOrder(); }}>
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[92vh] overflow-hidden flex flex-col">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">Add New Order</h2>
+                <p className="text-xs text-slate-500 mt-0.5">Manual order (same fields as storefront). Saved as unpaid + waiting list.</p>
+              </div>
+              <button onClick={closeAddOrder} className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-5">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5">Full name *</label>
+                  <input value={newOrderForm.firstName} onChange={e => setNewOrderField({ firstName: e.target.value })} className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900/10" placeholder="Customer full name" />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5">Phone number *</label>
+                  <input value={newOrderForm.phone} onChange={e => setNewOrderField({ phone: e.target.value })} className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900/10" placeholder="0XXXXXXXXX" />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5">Wilaya</label>
+                  <input
+                    list="new-order-wilayas"
+                    value={newOrderForm.wilaya}
+                    onChange={e => setNewOrderField({ wilaya: e.target.value })}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+                    placeholder="Select or type wilaya"
+                  />
+                  <datalist id="new-order-wilayas">
+                    {(deliveryPrices || []).filter(dp => !dp.is_hidden).map(dp => (
+                      <option key={String(dp.id)} value={String(dp.wilaya)} />
+                    ))}
+                  </datalist>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5">Commune</label>
+                  <input value={newOrderForm.commune} onChange={e => setNewOrderField({ commune: e.target.value })} className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900/10" placeholder="Commune" />
+                </div>
+                <div className="md:col-span-2">
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5">Address</label>
+                  <input value={newOrderForm.address} onChange={e => setNewOrderField({ address: e.target.value })} className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900/10" placeholder="Street / address (optional)" />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5">Delivery type</label>
+                  <select value={newOrderForm.deliveryType} onChange={e => setNewOrderField({ deliveryType: e.target.value as 'home' | 'office' })} className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900/10">
+                    <option value="home">Home delivery</option>
+                    <option value="office">Office / desk</option>
+                  </select>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5">Delivery price (DA)</label>
+                    <input type="number" min={0} value={newOrderForm.deliveryCost} onChange={e => setNewOrderField({ deliveryCost: Math.max(0, Number(e.target.value) || 0) })} className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900/10" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5">Discount (DA)</label>
+                    <input type="number" min={0} value={newOrderForm.discount} onChange={e => setNewOrderField({ discount: Math.max(0, Number(e.target.value) || 0) })} className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900/10" />
+                  </div>
+                </div>
+              </div>
+
+              <div className="border border-slate-200 rounded-xl overflow-hidden">
+                <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">Order items *</h3>
+                    <p className="text-[11px] text-slate-500">Search products/SKUs and add them to the order.</p>
+                  </div>
+                  <span className="text-xs font-bold text-slate-600">{newOrderItems.length} item(s)</span>
+                </div>
+                <div className="p-3 space-y-3">
+                  <div className="relative">
+                    <input
+                      type="text"
+                      value={newOrderQuery}
+                      onChange={(e) => setNewOrderQuery(e.target.value)}
+                      placeholder="Search inventory SKU or catalog product to add..."
+                      className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+                    />
+                    {newOrderQuery && (
+                      <div className="absolute left-0 right-0 top-full mt-1 bg-white border border-slate-200 rounded-xl shadow-xl z-40 max-h-56 overflow-y-auto divide-y divide-slate-100">
+                        {newOrderAddResults.length === 0 ? (
+                          <div className="p-3 text-center text-slate-400 text-xs">No matches for "{newOrderQuery}"</div>
+                        ) : (
+                          newOrderAddResults.map((res, i) => (
+                            <button
+                              key={`${res.productId}-${i}`}
+                              type="button"
+                              onClick={() => addNewOrderItem(res)}
+                              className="w-full text-left p-2.5 hover:bg-slate-50 flex items-center justify-between gap-2"
+                            >
+                              <div className="min-w-0">
+                                <div className="font-bold text-slate-900 text-xs truncate">{res.name}</div>
+                                <div className="text-[10px] text-slate-500">{[res.variant, res.flavor].filter(Boolean).join(' · ') || res.productId}</div>
+                              </div>
+                              <span className="text-[11px] font-bold text-slate-900 shrink-0">{Number(res.price).toLocaleString()} DA</span>
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {newOrderItems.length === 0 ? (
+                    <div className="p-4 text-center text-slate-400 text-xs border border-dashed border-slate-200 rounded-lg">No items added yet.</div>
+                  ) : (
+                    <div className="border border-slate-200 rounded-lg overflow-hidden divide-y divide-slate-100">
+                      {newOrderItems.map((it, idx) => {
+                        const up = lineUnitPrice(it);
+                        const lTotal = up * (Number(it.qty) || 1);
+                        return (
+                          <div key={idx} className="flex items-center gap-2 p-2.5 bg-white">
+                            <div className="flex-1 min-w-0">
+                              <div className="font-bold text-slate-900 text-xs truncate">{it.name || it.product_name || '—'}</div>
+                              <div className="text-[10px] text-slate-500">{[it.variant, it.flavor].filter(Boolean).join(' | ') || '—'} · {up.toLocaleString()} DA / unit</div>
+                            </div>
+                            <div className="flex items-center border border-slate-200 rounded-lg overflow-hidden bg-white shrink-0">
+                              <button type="button" onClick={() => newOrderItemQty(idx, -1)} className="px-2.5 py-1.5 hover:bg-slate-100 font-bold text-slate-600">-</button>
+                              <span className="px-2 font-bold text-xs text-slate-900 min-w-[24px] text-center">{Number(it.qty) || 1}</span>
+                              <button type="button" onClick={() => newOrderItemQty(idx, 1)} className="px-2.5 py-1.5 hover:bg-slate-100 font-bold text-slate-600">+</button>
+                            </div>
+                            <span className="font-bold text-slate-900 text-xs w-24 text-right shrink-0">{lTotal.toLocaleString()} DA</span>
+                            <button type="button" onClick={() => removeNewOrderItem(idx)} className="text-rose-600 hover:text-rose-800 p-2 shrink-0" title="Remove item">
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2">
+                <div className="flex items-center justify-between text-sm"><span className="text-slate-600">Subtotal</span><span className="font-bold text-slate-900">{newOrderSubtotal.toLocaleString()} DA</span></div>
+                <div className="flex items-center justify-between text-sm"><span className="text-slate-600">Delivery</span><span className="font-bold text-slate-900">{newOrderDeliveryCost.toLocaleString()} DA</span></div>
+                <div className="flex items-center justify-between text-sm"><span className="text-slate-600">Discount</span><span className="font-bold text-rose-600">- {newOrderDiscount.toLocaleString()} DA</span></div>
+                <div className="flex items-center justify-between text-base border-t border-slate-200 pt-2"><span className="font-bold text-slate-900">Total</span><span className="font-extrabold text-slate-900">{newOrderTotal.toLocaleString()} DA</span></div>
+                <p className="text-[11px] text-slate-500 pt-1">Status: <span className="font-semibold text-amber-700">Waiting</span> · Payment: <span className="font-semibold text-rose-700">Unpaid</span></p>
+              </div>
+            </div>
+
+            <div className="px-5 py-4 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-3">
+              <button type="button" onClick={closeAddOrder} disabled={isSavingNewOrder} className="px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-700 font-bold text-sm hover:bg-slate-50 disabled:opacity-50">Cancel</button>
+              <button type="button" onClick={submitNewOrder} disabled={isSavingNewOrder} className="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm disabled:opacity-50 inline-flex items-center gap-2">
+                {isSavingNewOrder ? 'Saving...' : 'Create Order'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Filter Bar */}
       <div className="flex flex-col gap-3 bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm">

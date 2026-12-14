@@ -2310,6 +2310,90 @@ setGiftConfig(config);
     }
   };
 
+  const handleAddManualOrder = async (orderData: {
+    firstName: string;
+    phone: string;
+    address: string;
+    wilaya: string;
+    commune: string;
+    deliveryType: 'home' | 'office';
+    deliveryCost: number;
+    discount: number;
+    items: any[];
+    subtotal: number;
+    total: number;
+  }) => {
+    const id = `MAN-${Date.now()}`;
+    const fullName = (orderData.firstName || '').trim();
+    const address = (orderData.address || '').trim();
+    const wilaya = (orderData.wilaya || '').trim();
+    const commune = (orderData.commune || '').trim();
+    const deliveryCost = Math.max(0, Number(orderData.deliveryCost) || 0);
+    const discount = Math.max(0, Number(orderData.discount) || 0);
+    const subtotal = Math.max(0, Number(orderData.subtotal) || 0);
+    const total = Math.max(0, Number(orderData.total) || 0);
+
+    const newOrder: Order = {
+      id,
+      source: 'manual',
+      firstName: fullName || 'Customer',
+      lastName: '',
+      phone: (orderData.phone || '').trim(),
+      address,
+      wilaya,
+      commune,
+      deliveryType: orderData.deliveryType || 'home',
+      deliveryCost,
+      items: orderData.items || [],
+      subtotal,
+      total,
+      status: 'waiting',
+      payment_status: 'unpaid',
+      paid_amount: 0,
+      payment_history: [],
+      promoCode: '',
+      promoDiscount: discount,
+      date: new Date().toISOString(),
+    };
+
+    const stockSynced = await adjustInventoryAndProductStock(newOrder.items || [], -1);
+
+    try {
+      await supabase.from('orders').insert({
+        id: newOrder.id,
+        source: newOrder.source,
+        first_name: newOrder.firstName,
+        last_name: newOrder.lastName,
+        phone: newOrder.phone,
+        address: newOrder.address,
+        wilaya: newOrder.wilaya,
+        commune: newOrder.commune,
+        delivery_type: newOrder.deliveryType,
+        delivery_cost: newOrder.deliveryCost,
+        items: newOrder.items,
+        subtotal: newOrder.subtotal,
+        total: newOrder.total,
+        status: newOrder.status,
+        payment_status: newOrder.payment_status,
+        paid_amount: newOrder.paid_amount,
+        payment_history: newOrder.payment_history,
+        promo_code: newOrder.promoCode || '',
+        promo_discount: newOrder.promoDiscount || 0,
+        created_at: newOrder.date,
+      });
+    } catch (e) {
+      console.error('Failed to insert manual order', e);
+      throw e;
+    }
+
+    setOrders(prev => [newOrder, ...prev]);
+    if (!stockSynced) {
+      showToast('Order created, but stock could NOT be fully deducted — verify inventory.', 'error');
+    } else {
+      showToast(`Manual order #${id} created (waiting / unpaid).`, 'success');
+    }
+  };
+
   const handleLogPayment = async (orderId: string, amount: number, markFullyPaid: boolean = false) => {
     const target = orders.find(o => o.id === orderId);
     if (!target) return;
@@ -3599,9 +3683,11 @@ setGiftConfig(config);
                 orders={orders}
                 inventoryItems={inventoryItems}
                 products={products}
+                deliveryPrices={deliveryPrices}
                 onUpdateStatus={handleUpdateOrderStatus}
                 onDeleteOrder={handleDeleteOrder}
                 onEditOrderItems={handleEditOrderItems}
+                onAddOrder={handleAddManualOrder}
                 onLogPayment={handleLogPayment}
                 showToast={showToast}
                 defaultEurRate={eurRate}
