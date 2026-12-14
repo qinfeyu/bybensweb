@@ -675,9 +675,11 @@ function renderProducts(lang) {
     .slice(0, 12);
   renderProductListToContainer("newArrivalsGrid", newArrivals, lang);
 
-  // 3. Bundles & Packs: all active bundle items (including out-of-stock bundles)
-  const bundles = products.filter((p) => isBundleProduct(p) && p.status === "active");
+  // 3. Bundles & Packs: active in-stock bundle items only
+  const bundles = products.filter((p) => isBundleProduct(p) && p.status === "active" && Number(p.stock) > 0);
   renderProductListToContainer("bundlesGrid", bundles, lang);
+  const bundlesSection = document.getElementById("bundles-section");
+  if (bundlesSection) bundlesSection.style.display = bundles.length ? "" : "none";
 }
 
 /* ─────────────────────────────────────────────────────────────
