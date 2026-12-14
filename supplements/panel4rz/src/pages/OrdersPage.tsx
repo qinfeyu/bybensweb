@@ -4,6 +4,7 @@ import { calculateOrderProfit } from '../lib/calculations';
 import { ShoppingBag, Search, Eye, Trash2, CheckCircle2, Clock, Truck, XCircle, X, Filter, Printer, MapPin, User, Calendar, Copy, Check, MessageCircle, Edit3, Plus } from 'lucide-react';
 import { PhoneContactAction } from '../components/PhoneContactAction';
 import { WhatsAppTemplates, getWhatsAppUrl } from '../lib/whatsapp';
+import { WILAYA_OPTIONS } from '../lib/algeriaLocations';
 
 export function shortenProductName(name: string, variant?: string): string {
   if (!name) return "";
@@ -326,9 +327,25 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
   };
 
   const getDeliveryPriceForWilaya = (wilaya: string, type: 'home' | 'office') => {
-    const target = String(wilaya || '').trim().toLowerCase();
-    if (!target) return 0;
-    const row = (deliveryPrices || []).find(dp => String(dp.wilaya || '').trim().toLowerCase() === target);
+    const targetRaw = String(wilaya || '').trim().toLowerCase();
+    if (!targetRaw) return 0;
+    const targetNorm = targetRaw.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const targetDigits = targetRaw.match(/\b\d+\b/);
+    const targetNum = targetDigits ? parseInt(targetDigits[0], 10) : NaN;
+
+    const row = (deliveryPrices || []).find(dp => {
+      const raw = String(dp.wilaya || '').trim().toLowerCase();
+      if (!raw) return false;
+      const norm = raw.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      const digits = raw.match(/\b\d+\b/);
+      if (digits && !Number.isNaN(targetNum)) {
+        const n = parseInt(digits[0], 10);
+        if (!Number.isNaN(n) && n === targetNum) return true;
+      }
+      if (norm === targetNorm || raw === targetRaw) return true;
+      if (targetNorm && (norm.includes(targetNorm) || targetNorm.includes(norm))) return true;
+      return false;
+    });
     if (!row) return 0;
     const val = type === 'office' ? row.office_price : row.home_price;
     return Math.max(0, Number(val) || 0);
@@ -337,9 +354,12 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
   const setNewOrderField = (patch: Partial<typeof newOrderForm>) => {
     setNewOrderForm(prev => {
       const next = { ...prev, ...patch };
-      // Auto-fill delivery price when wilaya/type changes, unless user is manually editing deliveryCost alone
       const wilayaChanged = patch.wilaya !== undefined && patch.wilaya !== prev.wilaya;
       const typeChanged = patch.deliveryType !== undefined && patch.deliveryType !== prev.deliveryType;
+      if (wilayaChanged && patch.commune === undefined) {
+        next.commune = '';
+      }
+      // Auto-fill delivery price when wilaya/type changes, unless user is manually editing deliveryCost alone
       if ((wilayaChanged || typeChanged) && patch.deliveryCost === undefined) {
         next.deliveryCost = getDeliveryPriceForWilaya(next.wilaya, next.deliveryType);
       }
@@ -759,22 +779,33 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1.5">Wilaya</label>
-                  <input
-                    list="new-order-wilayas"
+                  <select
                     value={newOrderForm.wilaya}
                     onChange={e => setNewOrderField({ wilaya: e.target.value })}
                     className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900/10"
-                    placeholder="Select or type wilaya"
-                  />
-                  <datalist id="new-order-wilayas">
-                    {(deliveryPrices || []).filter(dp => !dp.is_hidden).map(dp => (
-                      <option key={String(dp.id)} value={String(dp.wilaya)} />
+                  >
+                    <option value="">Select wilaya...</option>
+                    {WILAYA_OPTIONS.map(w => (
+                      <option key={w.code} value={w.label}>{w.label}</option>
                     ))}
-                  </datalist>
+                  </select>
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1.5">Commune</label>
-                  <input value={newOrderForm.commune} onChange={e => setNewOrderField({ commune: e.target.value })} className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900/10" placeholder="Commune" />
+                  <select
+                    value={newOrderForm.commune}
+                    onChange={e => setNewOrderField({ commune: e.target.value })}
+                    disabled={!newOrderForm.wilaya}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900/10 disabled:opacity-60"
+                  >
+                    <option value="">{newOrderForm.wilaya ? 'Select commune...' : 'Select wilaya first'}</option>
+                    {(() => {
+                      const selected = WILAYA_OPTIONS.find(w => w.label === newOrderForm.wilaya || w.name === newOrderForm.wilaya || w.code === newOrderForm.wilaya);
+                      return (selected?.communes || []).map((c) => (
+                        <option key={c} value={c}>{c}</option>
+                      ));
+                    })()}
+                  </select>
                 </div>
                 <div className="md:col-span-2">
                   <label className="block text-xs font-bold text-slate-700 mb-1.5">Address</label>
