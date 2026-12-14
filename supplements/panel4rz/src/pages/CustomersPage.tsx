@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import type { Customer, Order } from '../types';
 import { PhoneContactAction } from '../components/PhoneContactAction';
 import { WhatsAppTemplates } from '../lib/whatsapp';
+import { WILAYA_OPTIONS } from '../lib/algeriaLocations';
 import { 
   Users, 
   Search, 
@@ -205,11 +206,34 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
     setIsAddModalOpen(true);
   };
 
+  const normalizeWilayaValue = (value: string) => {
+    const raw = String(value || '').trim();
+    if (!raw) return '';
+    const rawNorm = raw.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const digits = raw.match(/\b\d+\b/);
+    const num = digits ? parseInt(digits[0], 10) : NaN;
+    const found = WILAYA_OPTIONS.find(w => {
+      if (w.label.toLowerCase() === rawNorm || w.name.toLowerCase() === rawNorm || w.code === raw) return true;
+      const wNorm = w.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      if (wNorm === rawNorm) return true;
+      if (!Number.isNaN(num) && parseInt(w.code, 10) === num) return true;
+      return false;
+    });
+    return found ? found.label : raw;
+  };
+
+  const communesForWilaya = (wilaya: string) => {
+    const raw = String(wilaya || '').trim();
+    if (!raw) return [] as string[];
+    const found = WILAYA_OPTIONS.find(w => w.label === raw || w.name === raw || w.code === raw || w.label.toLowerCase() === raw.toLowerCase());
+    return found?.communes || [];
+  };
+
   const openEditModal = (cust: Customer) => {
     setEditingCust(cust);
     setNewCustName(`${cust.first_name || ''} ${cust.last_name || ''}`.trim() || cust.name || '');
     setNewCustPhone(cust.phone || '');
-    setNewCustWilaya(cust.wilaya || '');
+    setNewCustWilaya(normalizeWilayaValue(cust.wilaya || ''));
     setNewCustCommune(cust.commune || '');
     setNewCustAddress(cust.address || '');
     setNewCustGroup((cust.group || 'public').toLowerCase() === 'private' ? 'private' : 'public');
@@ -544,24 +568,40 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="font-bold text-slate-700 block mb-1">Wilaya</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Alger"
+                  <select
                     value={newCustWilaya}
-                    onChange={(e) => setNewCustWilaya(e.target.value)}
+                    onChange={(e) => {
+                      setNewCustWilaya(e.target.value);
+                      setNewCustCommune('');
+                    }}
                     className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5"
-                  />
+                  >
+                    <option value="">Select wilaya...</option>
+                    {newCustWilaya && !WILAYA_OPTIONS.some(w => w.label === newCustWilaya) && (
+                      <option value={newCustWilaya}>{newCustWilaya}</option>
+                    )}
+                    {WILAYA_OPTIONS.map(w => (
+                      <option key={w.code} value={w.label}>{w.label}</option>
+                    ))}
+                  </select>
                 </div>
 
                 <div>
                   <label className="font-bold text-slate-700 block mb-1">Commune</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Bab Ezzouar"
+                  <select
                     value={newCustCommune}
                     onChange={(e) => setNewCustCommune(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5"
-                  />
+                    disabled={!newCustWilaya}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 disabled:opacity-60"
+                  >
+                    <option value="">{newCustWilaya ? 'Select commune...' : 'Select wilaya first'}</option>
+                    {newCustCommune && !communesForWilaya(newCustWilaya).includes(newCustCommune) && (
+                      <option value={newCustCommune}>{newCustCommune}</option>
+                    )}
+                    {communesForWilaya(newCustWilaya).map((c) => (
+                      <option key={c} value={c}>{c}</option>
+                    ))}
+                  </select>
                 </div>
               </div>
 
