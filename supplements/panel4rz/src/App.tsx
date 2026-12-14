@@ -3684,6 +3684,7 @@ setGiftConfig(config);
                 inventoryItems={inventoryItems}
                 products={products}
                 deliveryPrices={deliveryPrices}
+                customers={customers}
                 onUpdateStatus={handleUpdateOrderStatus}
                 onDeleteOrder={handleDeleteOrder}
                 onEditOrderItems={handleEditOrderItems}

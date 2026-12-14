@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Order, InventoryItem, Product, DeliveryPrice } from '../types';
+import { Order, InventoryItem, Product, DeliveryPrice, Customer } from '../types';
 import { calculateOrderProfit } from '../lib/calculations';
 import { ShoppingBag, Search, Eye, Trash2, CheckCircle2, Clock, Truck, XCircle, X, Filter, Printer, MapPin, User, Calendar, Copy, Check, MessageCircle, Edit3, Plus } from 'lucide-react';
 import { PhoneContactAction } from '../components/PhoneContactAction';
@@ -58,6 +58,7 @@ interface OrdersPageProps {
   inventoryItems: InventoryItem[];
   products: Product[];
   deliveryPrices: DeliveryPrice[];
+  customers: Customer[];
   onUpdateStatus: (orderId: string, status: Order['status']) => Promise<void>;
   onDeleteOrder: (orderId: string) => Promise<void>;
   onEditOrderItems: (orderId: string, newItems: any[]) => Promise<{ subtotal: number; total: number }>;
@@ -163,6 +164,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
   inventoryItems,
   products,
   deliveryPrices,
+  customers,
   onUpdateStatus,
   onDeleteOrder,
   onEditOrderItems,
@@ -193,6 +195,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
   });
   const [newOrderItems, setNewOrderItems] = useState<any[]>([]);
   const [newOrderQuery, setNewOrderQuery] = useState('');
+  const [newOrderCustomerQuery, setNewOrderCustomerQuery] = useState('');
 
   // ── EDIT ITEMS MODE ──
   const [editingItems, setEditingItems] = useState(false);
@@ -314,6 +317,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
     });
     setNewOrderItems([]);
     setNewOrderQuery('');
+    setNewOrderCustomerQuery('');
   };
 
   const openAddOrder = () => {
@@ -324,6 +328,42 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
   const closeAddOrder = () => {
     if (isSavingNewOrder) return;
     setIsAddOrderOpen(false);
+  };
+
+  const newOrderCustomerResults = (() => {
+    const q = newOrderCustomerQuery.trim().toLowerCase();
+    if (!q) return [];
+    return (customers || [])
+      .filter(c => {
+        const name = `${c.first_name || ''} ${c.last_name || ''} ${c.name || ''}`.toLowerCase();
+        const phone = String(c.phone || '').toLowerCase();
+        return name.includes(q) || phone.includes(q);
+      })
+      .slice(0, 8);
+  })();
+
+  const pickNewOrderCustomer = (c: Customer) => {
+    const fullName = (`${c.first_name || ''} ${c.last_name || ''}`.trim() || c.name || '').trim();
+    const rawWilaya = String(c.wilaya || '').trim();
+    const rawNorm = rawWilaya.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const digits = rawWilaya.match(/\b\d+\b/);
+    const num = digits ? parseInt(digits[0], 10) : NaN;
+    const matchedWilaya = WILAYA_OPTIONS.find(w => {
+      if (w.label.toLowerCase() === rawNorm || w.name.toLowerCase() === rawNorm || w.code === rawWilaya) return true;
+      const wNorm = w.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      if (wNorm === rawNorm) return true;
+      if (!Number.isNaN(num) && parseInt(w.code, 10) === num) return true;
+      return false;
+    });
+    const wilaya = matchedWilaya ? matchedWilaya.label : rawWilaya;
+    setNewOrderField({
+      firstName: fullName,
+      phone: String(c.phone || '').trim(),
+      address: String(c.address || '').trim(),
+      wilaya,
+      commune: String(c.commune || '').trim(),
+    });
+    setNewOrderCustomerQuery('');
   };
 
   const getDeliveryPriceForWilaya = (wilaya: string, type: 'home' | 'office') => {
@@ -768,6 +808,41 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
             </div>
 
             <div className="p-5 overflow-y-auto space-y-5">
+              <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/60">
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">Existing customer (optional)</label>
+                <div className="relative">
+                  <input
+                    type="text"
+                    value={newOrderCustomerQuery}
+                    onChange={(e) => setNewOrderCustomerQuery(e.target.value)}
+                    placeholder="Search by name or phone to autofill..."
+                    className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+                  />
+                  {newOrderCustomerQuery.trim() && newOrderCustomerResults.length > 0 && (
+                    <div className="absolute left-0 right-0 top-full mt-1 bg-white border border-slate-200 rounded-xl shadow-xl z-40 max-h-56 overflow-y-auto divide-y divide-slate-100">
+                      {newOrderCustomerResults.map((c) => {
+                        const name = (`${c.first_name || ''} ${c.last_name || ''}`.trim() || c.name || 'Customer');
+                        return (
+                          <button
+                            key={c.id}
+                            type="button"
+                            onClick={() => pickNewOrderCustomer(c)}
+                            className="w-full text-left p-2.5 hover:bg-slate-50 flex items-center justify-between gap-2"
+                          >
+                            <div className="min-w-0">
+                              <div className="font-bold text-slate-900 text-xs truncate">{name}</div>
+                              <div className="text-[10px] text-slate-500 truncate">{[c.phone, c.wilaya, c.commune].filter(Boolean).join(' · ') || 'No details'}</div>
+                            </div>
+                            <span className="text-[10px] font-bold text-slate-500 shrink-0">Select</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-500 mt-2">Selecting a customer will autofill the fields below (you can still edit them).</p>
+              </div>
+
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1.5">Full name *</label>
