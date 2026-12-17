@@ -197,6 +197,36 @@ export function calculateOrderProfit(
   return netRev - totalCogs;
 }
 
+/**
+ * Current unit price of a pre-order line. Kept identical to the customer
+ * invoice: live inventory retail price first, stored price only as fallback.
+ */
+export function getPreorderLineUnitPrice(
+  item: any,
+  inventoryItems: InventoryItem[]
+): number {
+  const invItem = inventoryItems.find(x => x.id === item?.product_id);
+  if (invItem) return Number(invItem.retail_dzd) || 0;
+  return Number(item?.unit_price || item?.price || item?.unitPrice) || 0;
+}
+
+/**
+ * Grand total of a pre-order at today's prices. Itemless legacy pre-orders
+ * fall back to the stored total, exactly like the customer invoice does.
+ */
+export function getPreorderCurrentTotal(
+  preorder: PreOrder,
+  preorderItems: any[],
+  inventoryItems: InventoryItem[]
+): number {
+  const items = (preorderItems || []).filter(x => x?.pre_order_id === preorder?.id);
+  const total = items.reduce((sum, it) => {
+    const qty = Math.max(1, Number(it?.qty) || 1);
+    return sum + getPreorderLineUnitPrice(it, inventoryItems) * qty;
+  }, 0);
+  return total > 0 ? total : (Number(preorder?.total_amount) || 0);
+}
+
 export function calculatePreorderProfit(
   p: PreOrder,
   preorderItems: any[],
@@ -206,18 +236,8 @@ export function calculatePreorderProfit(
 ): number {
   if (!p) return 0;
   const items = preorderItems.filter(x => x.pre_order_id === p.id);
-  
-  let rawItemsTotal = 0;
 
-  if (items.length > 0) {
-    items.forEach(itm => {
-      const qty = Number(itm.qty) || 1;
-      const fallbackPrice = Number(itm.unit_price || itm.price || itm.unitPrice) || 0;
-      rawItemsTotal += fallbackPrice * qty;
-    });
-  }
-
-  const netRev = rawItemsTotal > 0 ? rawItemsTotal : (Number(p.total_amount) || 0);
+  const netRev = getPreorderCurrentTotal(p, preorderItems, inventoryItems);
   let totalCogs = 0;
 
   if (items.length > 0) {

@@ -1,6 +1,6 @@
 ﻿import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { PreOrder, InventoryItem, Product, Customer } from '../types';
-import { calculatePreorderProfit, getProductPricingAndCost } from '../lib/calculations';
+import { calculatePreorderProfit, getProductPricingAndCost, getPreorderCurrentTotal, getPreorderLineUnitPrice } from '../lib/calculations';
 import { PhoneContactAction } from '../components/PhoneContactAction';
 import { WhatsAppTemplates } from '../lib/whatsapp';
 import { 
@@ -504,13 +504,10 @@ export const PreordersPage: React.FC<PreordersPageProps> = ({
   // Print Customer Invoice
   const handlePrintCustomerInvoice = (p: PreOrder) => {
     const items = preorderItems.filter(x => x.pre_order_id === p.id);
-    let totalVal = 0;
 
     const rowsHtml = items.map((item, idx) => {
-      const invItem = inventoryItems.find(x => x.id === item.product_id);
-      const price = invItem ? (Number(invItem.retail_dzd) || 0) : (Number(item.price || item.unit_price) || 0);
-      const itemTotal = price * (Number(item.qty) || 1);
-      totalVal += itemTotal;
+      const price = getPreorderLineUnitPrice(item, inventoryItems);
+      const itemTotal = price * Math.max(1, Number(item.qty) || 1);
 
       return `
         <tr>
@@ -526,7 +523,7 @@ export const PreordersPage: React.FC<PreordersPageProps> = ({
       `;
     }).join("");
 
-    const grandTotal = totalVal > 0 ? totalVal : (Number(p.total_amount) || 0);
+    const grandTotal = getPreorderCurrentTotal(p, preorderItems, inventoryItems);
 
     const printWin = window.open('', '_blank', 'width=800,height=700');
     if (!printWin) return;
@@ -638,7 +635,7 @@ export const PreordersPage: React.FC<PreordersPageProps> = ({
       `;
     }).join("");
 
-    const deliveryFeeToCollect = totalDeliveryFee > 0 ? totalDeliveryFee : (Number(p.total_amount) || 0);
+    const deliveryFeeToCollect = totalDeliveryFee > 0 ? totalDeliveryFee : getPreorderCurrentTotal(p, preorderItems, inventoryItems);
 
     const printWin = window.open('', '_blank', 'width=800,height=700');
     if (!printWin) return;
@@ -808,7 +805,7 @@ export const PreordersPage: React.FC<PreordersPageProps> = ({
                     </div>
                   </div>
                   <div className="text-right shrink-0">
-                    <div className="font-black text-slate-900 text-sm">{Number(p.total_amount || 0).toLocaleString()} <span className="text-[10px] font-bold">DA</span></div>
+                    <div className="font-black text-slate-900 text-sm">{getPreorderCurrentTotal(p, preorderItems, inventoryItems).toLocaleString()} <span className="text-[10px] font-bold">DA</span></div>
                     <div className={`text-[10px] font-black ${profit >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
                       {profit >= 0 ? '+' : ''}{Math.round(profit).toLocaleString()} DA
                     </div>
@@ -924,7 +921,7 @@ export const PreordersPage: React.FC<PreordersPageProps> = ({
                         <span className="text-slate-300">—</span>
                       )}
                     </td>
-                    <td className="p-3 font-bold text-slate-900">{Number(p.total_amount || 0).toLocaleString()} DA</td>
+                    <td className="p-3 font-bold text-slate-900">{getPreorderCurrentTotal(p, preorderItems, inventoryItems).toLocaleString()} DA</td>
                     <td className={`p-3 font-bold ${profit >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
                       {profit >= 0 ? '+' : ''}{Math.round(profit).toLocaleString()} DA
                     </td>
@@ -1423,7 +1420,7 @@ export const PreordersPage: React.FC<PreordersPageProps> = ({
 
             <div className="p-6 space-y-4 overflow-y-auto flex-1 min-h-0">
               <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs text-slate-600">
-                Customer Phone: <strong className="text-slate-900">{selectedPreorder.customer_phone}</strong> | Total: <strong className="text-slate-900">{selectedPreorder.total_amount.toLocaleString()} DA</strong>
+                Customer Phone: <strong className="text-slate-900">{selectedPreorder.customer_phone}</strong> | Total: <strong className="text-slate-900">{getPreorderCurrentTotal(selectedPreorder, preorderItems, inventoryItems).toLocaleString()} DA</strong>
               </div>
 
               <div className="border border-slate-200 rounded-xl overflow-hidden">
@@ -1443,7 +1440,7 @@ export const PreordersPage: React.FC<PreordersPageProps> = ({
                       const qty = Number(itm.qty) || 1;
                       const fallbackPrice = Number(itm.unit_price || itm.price || itm.unitPrice) || 0;
                       const info = getProductPricingAndCost(itm.product_id || itm.product_name, itm.variant, itm.flavor, fallbackPrice, inventoryItems, products, defaultEurRate);
-                      const price = fallbackPrice || info.retailPrice || 0;
+                      const price = getPreorderLineUnitPrice(itm, inventoryItems);
                       const lineTotal = price * qty;
 
                       return (
