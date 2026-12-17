@@ -154,63 +154,140 @@ function HBar({ label, value, total, color, sub }: { label: string; value: numbe
   );
 }
 
-/** Stacked 6-month revenue bar chart */
-function RevenueBarChart({ orders, preorders, posOrders }: { orders: Order[]; preorders: PreOrder[]; posOrders: Order[] }) {
+/** Stacked revenue bar chart with selectable range */
+function RevenueBarChart({ orders, preorders, posOrders, monthCount }: { orders: Order[]; preorders: PreOrder[]; posOrders: Order[]; monthCount: 6 | 12 | 24 | 'all' }) {
   const months = useMemo(() => {
     const now = new Date();
-    return Array.from({ length: 6 }, (_, i) => {
-      const d = new Date(now.getFullYear(), now.getMonth() - (5 - i), 1);
+    let count: number;
+    if (monthCount === 'all') {
+      let earliest = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+      const consider = (ds: string | undefined | null) => {
+        if (!ds) return;
+        const t = new Date(ds).getTime();
+        if (Number.isFinite(t) && t < earliest) earliest = t;
+      };
+      orders.forEach(o => consider(o.created_at || o.date));
+      posOrders.forEach(o => consider(o.created_at || o.date));
+      preorders.forEach(p => consider(p.date || p.created_at));
+      const e = new Date(earliest);
+      count = (now.getFullYear() - e.getFullYear()) * 12 + (now.getMonth() - e.getMonth()) + 1;
+      count = Math.max(6, Math.min(count, 36));
+    } else {
+      count = monthCount;
+    }
+    return Array.from({ length: count }, (_, i) => {
+      const d = new Date(now.getFullYear(), now.getMonth() - (count - 1 - i), 1);
       const yr = d.getFullYear(), mo = d.getMonth();
       const match = (ds: string | undefined | null) => { if (!ds) return false; const dd = new Date(ds); return dd.getFullYear() === yr && dd.getMonth() === mo; };
       const online = orders.filter(o => !posOrders.includes(o) && o.status !== 'canceled' && match(o.created_at || o.date)).reduce((s, o) => s + (Number(o.total) || 0), 0);
       const pos = posOrders.filter(o => match(o.created_at || o.date)).reduce((s, o) => s + (Number(o.total) || 0), 0);
       const pre = preorders.filter(p => p.status === 'fulfilled' && match(p.date || p.created_at)).reduce((s, p) => s + (Number(p.total_amount) || 0), 0);
-      return { label: d.toLocaleString('en', { month: 'short' }), online, pos, pre, total: online + pos + pre };
+      const base = d.toLocaleString('en', { month: 'short' });
+      const label = count > 12 ? `${base} '${String(yr).slice(2)}` : base;
+      return { label, online, pos, pre, total: online + pos + pre };
     });
-  }, [orders, preorders, posOrders]);
+  }, [orders, preorders, posOrders, monthCount]);
 
   const maxVal = Math.max(...months.map(m => m.total), 1);
+  const plotH = 160;
+  const tickCount = 4;
+  const ticks = Array.from({ length: tickCount + 1 }, (_, i) => Math.round((maxVal / tickCount) * (tickCount - i)));
+  const showValues = typeof monthCount === 'number' && monthCount <= 12;
+  const dense = months.length > 12;
+  const labelEvery = months.length > 24 ? 3 : months.length > 12 ? 2 : 1;
+  const minBarW = dense ? 28 : 36;
+  const valuePad = showValues ? 18 : 0;
+  const tooltipRoom = dense ? 72 : 0;
 
   return (
-    <div className="flex items-end gap-1.5 h-32 mt-2">
-      {months.map((m, i) => {
-        const H = (m.total / maxVal) * 112;
-        const isLast = i === months.length - 1;
-        const frac = (v: number) => m.total > 0 ? (v / m.total) * 100 : 0;
-        return (
-          <div key={m.label} className="flex-1 flex flex-col items-center gap-1 group relative">
-            {/* Tooltip */}
-            <div className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-[9px] rounded-lg px-2.5 py-2 opacity-0 group-hover:opacity-100 transition-opacity z-20 w-32 shadow-xl pointer-events-none">
-              <div className="font-bold mb-1 text-center">{m.label}</div>
-              {m.online > 0 && <div className="flex justify-between"><span className="text-blue-300">Online</span><span>{fmtNum(m.online)}</span></div>}
-              {m.pos > 0 && <div className="flex justify-between"><span className="text-emerald-300">POS</span><span>{fmtNum(m.pos)}</span></div>}
-              {m.pre > 0 && <div className="flex justify-between"><span className="text-purple-300">Pre</span><span>{fmtNum(m.pre)}</span></div>}
-              <div className="flex justify-between border-t border-slate-700 mt-1 pt-1 font-bold"><span>Total</span><span>{fmtNum(m.total)} DA</span></div>
-            </div>
+    <div className="mt-2 flex gap-2">
+      {/* Y-axis */}
+      <div className="relative shrink-0 w-10 text-right" style={{ height: tooltipRoom + valuePad + plotH + 20 }}>
+        <div className="absolute left-0 right-0" style={{ top: tooltipRoom + valuePad, height: plotH }}>
+          {ticks.map((t, i) => (
+            <span
+              key={i}
+              className="absolute right-0 text-[9px] font-semibold text-slate-400 leading-none"
+              style={{ top: `${(i / tickCount) * 100}%`, transform: 'translateY(-50%)' }}
+            >
+              {fmtShort(t)}
+            </span>
+          ))}
+        </div>
+      </div>
 
-            <div className="flex-1 w-full flex flex-col justify-end" style={{ maxHeight: 112 }}>
-              {m.total === 0
-                ? <div className="w-full h-1 bg-slate-100 rounded-full" />
-                : (
-                  <div className={`w-full flex flex-col overflow-hidden rounded-t-md ${isLast ? 'ring-2 ring-red-500 ring-offset-1' : ''}`} style={{ height: H }}>
-                    {m.pre > 0 && <div style={{ height: `${frac(m.pre)}%`, minHeight: 3 }} className="w-full bg-purple-400" />}
-                    {m.pos > 0 && <div style={{ height: `${frac(m.pos)}%`, minHeight: 3 }} className="w-full bg-emerald-500" />}
-                    {m.online > 0 && <div style={{ height: `${frac(m.online)}%`, minHeight: 3 }} className="w-full bg-blue-500" />}
-                  </div>
-                )
-              }
-            </div>
-            <div className={`text-[9px] font-bold ${isLast ? 'text-red-600' : 'text-slate-400'}`}>{m.label}</div>
+      {/* Scrollable plot */}
+      <div className={`flex-1 ${dense ? 'overflow-x-auto' : ''}`}>
+        <div className="relative" style={{ minWidth: months.length * (minBarW + (dense ? 4 : 6)), height: tooltipRoom + valuePad + plotH + 20 }}>
+          {/* Gridlines */}
+          <div className="absolute left-0 right-0" style={{ top: tooltipRoom + valuePad, height: plotH }}>
+            {ticks.map((_, i) => (
+              <div
+                key={i}
+                className={`absolute left-0 right-0 border-t ${i === ticks.length - 1 ? 'border-slate-200' : 'border-dashed border-slate-100'}`}
+                style={{ top: `${(i / tickCount) * 100}%` }}
+              />
+            ))}
           </div>
-        );
-      })}
+
+          {/* Bars */}
+          <div className="absolute left-0 right-0 flex items-end" style={{ top: tooltipRoom + valuePad, height: plotH, gap: dense ? 4 : 6 }}>
+            {months.map((m, i) => {
+              const h = (m.total / maxVal) * plotH;
+              const isLast = i === months.length - 1;
+              const frac = (v: number) => m.total > 0 ? (v / m.total) * 100 : 0;
+              return (
+                <div key={`${m.label}-${i}`} className="flex-1 flex flex-col items-center justify-end group relative" style={{ minWidth: minBarW, height: plotH }}>
+                  {/* Tooltip */}
+                  <div className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-[9px] rounded-lg px-2.5 py-2 opacity-0 group-hover:opacity-100 transition-opacity z-20 w-32 shadow-xl pointer-events-none">
+                    <div className="font-bold mb-1 text-center">{m.label}</div>
+                    {m.online > 0 && <div className="flex justify-between"><span className="text-blue-300">Online</span><span>{fmtNum(m.online)}</span></div>}
+                    {m.pos > 0 && <div className="flex justify-between"><span className="text-emerald-300">POS</span><span>{fmtNum(m.pos)}</span></div>}
+                    {m.pre > 0 && <div className="flex justify-between"><span className="text-purple-300">Pre</span><span>{fmtNum(m.pre)}</span></div>}
+                    <div className="flex justify-between border-t border-slate-700 mt-1 pt-1 font-bold"><span>Total</span><span>{fmtNum(m.total)} DA</span></div>
+                  </div>
+
+                  {/* Value label */}
+                  {showValues && m.total > 0 && (
+                    <div className={`text-[8px] font-bold mb-1 leading-none ${isLast ? 'text-red-600' : 'text-slate-500'}`}>{fmtShort(m.total)}</div>
+                  )}
+
+                  {m.total === 0
+                    ? <div className="w-full h-1 bg-slate-100 rounded-full" />
+                    : (
+                      <div className={`w-full flex flex-col overflow-hidden rounded-t-md ${isLast ? 'ring-2 ring-red-500 ring-offset-1' : ''}`} style={{ height: Math.max(h, 2) }}>
+                        {m.pre > 0 && <div style={{ height: `${frac(m.pre)}%`, minHeight: 2 }} className="w-full bg-purple-400" />}
+                        {m.pos > 0 && <div style={{ height: `${frac(m.pos)}%`, minHeight: 2 }} className="w-full bg-emerald-500" />}
+                        {m.online > 0 && <div style={{ height: `${frac(m.online)}%`, minHeight: 2 }} className="w-full bg-blue-500" />}
+                      </div>
+                    )
+                  }
+                </div>
+              );
+            })}
+          </div>
+
+          {/* X labels */}
+          <div className="absolute left-0 right-0 flex" style={{ top: tooltipRoom + valuePad + plotH + 4, gap: dense ? 4 : 6 }}>
+            {months.map((m, i) => {
+              const isLast = i === months.length - 1;
+              const showLabel = i % labelEvery === 0 || isLast;
+              return (
+                <div key={`lbl-${i}`} className="flex-1 text-center" style={{ minWidth: minBarW }}>
+                  <div className={`text-[9px] font-bold truncate ${isLast ? 'text-red-600' : 'text-slate-400'}`}>{showLabel ? m.label : ''}</div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
 
-// ─────────────────────────────────────────────
+// ---------------------------------------------
 // Main Dashboard
-// ─────────────────────────────────────────────
+// ---------------------------------------------
 export const DashboardPage: React.FC<DashboardPageProps> = ({
   orders, preorders, preorderItems, inventoryItems, products, expenses, eurRate,
   customers = [], lastSyncAt, onUpdateOrderStatus,
@@ -222,6 +299,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [sendingTelegram, setSendingTelegram] = useState(false);
   const [telegramSent, setTelegramSent] = useState(false);
+  const [revenueMonths, setRevenueMonths] = useState<6 | 12 | 24 | 'all'>(6);
 
   useEffect(() => { const t = setTimeout(() => setLoaded(true), 80); return () => clearTimeout(t); }, []);
 
@@ -829,15 +907,30 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       {/* ── Revenue Trend Chart + Channel Breakdown ── */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <div className="lg:col-span-2 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm transition-all duration-200 hover:shadow-md">
-          <div className="flex items-center justify-between mb-3">
-            <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2"><TrendingUp className="w-4 h-4 text-red-600" /> Revenue Trend — Last 6 Months</h3>
-            <div className="flex items-center gap-3 text-[9px] font-bold text-slate-500">
-              <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-sm bg-blue-500 inline-block" />Online</span>
-              <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-sm bg-emerald-500 inline-block" />POS</span>
-              <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-sm bg-purple-400 inline-block" />Pre-order</span>
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 mb-3">
+            <div>
+              <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2"><TrendingUp className="w-4 h-4 text-red-600" /> Revenue Trend — {revenueMonths === 'all' ? 'All Time' : `Last ${revenueMonths} Months`}</h3>
+            </div>
+            <div className="flex items-center gap-3 flex-wrap">
+              <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg">
+                {([6, 12, 24, 'all'] as const).map(opt => (
+                  <button
+                    key={String(opt)}
+                    onClick={() => setRevenueMonths(opt)}
+                    className={`px-2 py-1 rounded-md text-[10px] font-bold transition-all ${revenueMonths === opt ? 'bg-white text-red-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
+                  >
+                    {opt === 'all' ? 'All' : `${opt}M`}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-3 text-[9px] font-bold text-slate-500">
+                <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-sm bg-blue-500 inline-block" />Online</span>
+                <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-sm bg-emerald-500 inline-block" />POS</span>
+                <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-sm bg-purple-400 inline-block" />Pre-order</span>
+              </div>
             </div>
           </div>
-          <RevenueBarChart orders={allOrders} preorders={preorders} posOrders={posOrders} />
+          <RevenueBarChart orders={allOrders} preorders={preorders} posOrders={posOrders} monthCount={revenueMonths} />
         </div>
 
         <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm space-y-4 transition-all duration-200 hover:shadow-md">
