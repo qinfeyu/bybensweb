@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import type { AppSettings, Product, InventoryItem, Category, Customer, Order, PreOrder, Expense } from '../types';
 import { supabase } from '../lib/supabase';
 import { 
@@ -15,7 +15,11 @@ import {
   Trash2, 
   CheckCircle2, 
   AlertCircle,
-  Coins
+  Coins,
+  ArrowUp,
+  ArrowDown,
+  X,
+  Sparkles
 } from 'lucide-react';
 
 interface SettingsPageProps {
@@ -30,6 +34,7 @@ interface SettingsPageProps {
   preorderItems: any[];
   expenses: Expense[];
   onSaveSettings: (newSet: AppSettings) => Promise<void>;
+  onSaveHomeNewArrivals: (ids: string[]) => Promise<void>;
   showToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
 }
 
@@ -45,6 +50,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   preorderItems,
   expenses,
   onSaveSettings,
+  onSaveHomeNewArrivals,
   showToast
 }) => {
   // Financial Rates State
@@ -68,6 +74,59 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   // User Management State
   const [newUserEmail, setNewUserEmail] = useState('');
   const [newUserPass, setNewUserPass] = useState('');
+
+  // Home New Arrivals State
+  const parseArrivalIds = (raw: any): string[] => {
+    try {
+      const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      if (!Array.isArray(parsed)) return [];
+      const seen = new Set<string>();
+      return parsed.map((id) => String(id).trim()).filter((id) => {
+        if (!id || seen.has(id)) return false;
+        seen.add(id);
+        return true;
+      }).slice(0, 12);
+    } catch {
+      return [];
+    }
+  };
+  const [arrivalIds, setArrivalIds] = useState<string[]>(() => parseArrivalIds(settings.home_new_arrivals_ids));
+  const [arrivalSearch, setArrivalSearch] = useState('');
+
+  useEffect(() => {
+    setArrivalIds(parseArrivalIds(settings.home_new_arrivals_ids));
+  }, [settings.home_new_arrivals_ids]);
+
+  const isBundleProduct = (p: Product) => {
+    const items = (p as any).bundleItems || (p as any).bundle_items;
+    if (Array.isArray(items) && items.length > 0) return true;
+    return /\b(bundle|combo)\b/i.test((p.name || '').trim());
+  };
+
+  const arrivalCandidates = products.filter((p) => (p.status || 'active') === 'active' && !p.hidden && !isBundleProduct(p));
+  const availableArrivalProducts = arrivalCandidates.filter((p) => Number(p.stock) > 0 && !arrivalIds.includes(String(p.id)));
+  const arrivalPickerList = availableArrivalProducts
+    .filter((p) => {
+      const q = arrivalSearch.trim().toLowerCase();
+      return !q || p.name.toLowerCase().includes(q) || (p.brand || '').toLowerCase().includes(q);
+    })
+    .slice(0, 50);
+
+  const moveArrival = (index: number, direction: -1 | 1) => {
+    const target = index + direction;
+    if (target < 0 || target >= arrivalIds.length) return;
+    setArrivalIds((prev) => {
+      const next = [...prev];
+      [next[index], next[target]] = [next[target], next[index]];
+      return next;
+    });
+  };
+
+  const removeArrival = (id: string) => setArrivalIds((prev) => prev.filter((x) => x !== id));
+
+  const handleSaveArrivals = async () => {
+    await onSaveHomeNewArrivals(arrivalIds);
+  };
 
   // Save Financial & Rate Settings
   const handleSaveFinancials = async () => {
@@ -391,7 +450,132 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           </div>
         </div>
 
-        {/* 5. Database JSON Backups Card (Full Width) */}
+        {/* 5. Home New Arrivals Card (Full Width) */}
+        <div className="md:col-span-2 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm space-y-4">
+          <div className="flex items-center gap-2 text-slate-900 font-bold border-b border-slate-100 pb-3 text-sm">
+            <Sparkles className="w-4 h-4 text-indigo-600" />
+            <span>Home Page — New Arrivals</span>
+            <span className="ml-auto text-[11px] font-bold text-slate-500 bg-slate-100 px-2.5 py-1 rounded-full">
+              {arrivalIds.length} / 12 selected
+            </span>
+          </div>
+
+          <p className="text-slate-500">
+            Choose exactly which products show in the New Arrivals section. Order here is the order shown on the home page.
+            Out-of-stock, hidden or bundle products are skipped automatically. Leave empty to use the automatic newest-products behavior.
+          </p>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {/* Selected list */}
+            <div className="space-y-2">
+              <div className="font-bold text-slate-700">Selected (in display order)</div>
+              {arrivalIds.length === 0 && (
+                <div className="text-slate-400 italic py-4 text-center bg-slate-50 rounded-xl border border-dashed border-slate-200">
+                  No products selected — using automatic New Arrivals.
+                </div>
+              )}
+              {arrivalIds.map((id, idx) => {
+                const p = arrivalCandidates.find((x) => String(x.id) === id) || products.find((x) => String(x.id) === id);
+                const img0 = p && Array.isArray((p as any).imageUrl) ? (p as any).imageUrl[0] : p ? (p as any).imageUrl : null;
+                return (
+                  <div key={id} className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+                    <span className="w-5 text-center font-bold text-slate-400">{idx + 1}</span>
+                    {img0 ? (
+                      <img src={String(img0)} alt="" className="w-8 h-8 rounded-lg object-cover" />
+                    ) : (
+                      <div className="w-8 h-8 rounded-lg bg-slate-200" />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="font-bold text-slate-800 truncate">{p ? p.name : `Unknown product (${id})`}</div>
+                      <div className="text-[10px] text-slate-400 truncate">{p ? p.brand || '' : 'Missing or unavailable'}</div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => moveArrival(idx, -1)}
+                      disabled={idx === 0}
+                      title="Move up"
+                      className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200 disabled:opacity-30"
+                    >
+                      <ArrowUp className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => moveArrival(idx, 1)}
+                      disabled={idx === arrivalIds.length - 1}
+                      title="Move down"
+                      className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200 disabled:opacity-30"
+                    >
+                      <ArrowDown className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => removeArrival(id)}
+                      title="Remove"
+                      className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Picker */}
+            <div className="space-y-2">
+              <div className="font-bold text-slate-700">Add products</div>
+              <input
+                type="search"
+                value={arrivalSearch}
+                onChange={(e) => setArrivalSearch(e.target.value)}
+                placeholder="Search by name or brand..."
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5"
+              />
+              <div className="max-h-64 overflow-y-auto space-y-1 border border-slate-200 rounded-xl p-1.5">
+                {arrivalPickerList.length === 0 && (
+                  <div className="text-slate-400 italic py-3 text-center">No available products.</div>
+                )}
+                {arrivalPickerList.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    disabled={arrivalIds.length >= 12}
+                    onClick={() => setArrivalIds((prev) => [...prev, String(p.id)].slice(0, 12))}
+                    className="w-full text-left flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-indigo-50 disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    {Array.isArray((p as any).imageUrl) && (p as any).imageUrl[0] ? (
+                      <img src={String((p as any).imageUrl[0])} alt="" className="w-7 h-7 rounded-md object-cover" />
+                    ) : (
+                      <div className="w-7 h-7 rounded-md bg-slate-200" />
+                    )}
+                    <span className="min-w-0 flex-1 truncate font-semibold text-slate-700">{p.name}</span>
+                    <Plus className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                  </button>
+                ))}
+              </div>
+              {arrivalIds.length >= 12 && <div className="text-[11px] text-amber-600 font-bold">Maximum of 12 products reached.</div>}
+            </div>
+          </div>
+
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={handleSaveArrivals}
+              className="flex-1 bg-indigo-700 hover:bg-indigo-800 text-white font-bold py-2.5 rounded-xl shadow-sm flex items-center justify-center gap-1.5"
+            >
+              <Save className="w-4 h-4" />
+              <span>Save New Arrivals</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setArrivalIds([])}
+              className="px-4 bg-slate-100 hover:bg-rose-50 hover:text-rose-700 text-slate-700 font-bold py-2.5 rounded-xl border border-slate-200"
+            >
+              Clear (use automatic)
+            </button>
+          </div>
+        </div>
+
+        {/* 6. Database JSON Backups Card (Full Width) */}
         <div className="md:col-span-2 bg-gradient-to-br from-slate-900 to-slate-950 text-white p-6 rounded-2xl border border-slate-800 shadow-xl space-y-4">
           <div className="flex items-center justify-between border-b border-slate-800 pb-4">
             <div className="flex items-center gap-2.5 font-bold text-base">

@@ -606,7 +606,10 @@ export default function App() {
         setSettings({
           budget_dzd: setMap.budget_dzd || '0',
           budget_eur: setMap.budget_eur || '0',
-          budget_rate: setMap.budget_rate || '280'
+          budget_rate: setMap.budget_rate || '280',
+          home_new_arrivals_ids: typeof setMap.home_new_arrivals_ids === 'string'
+            ? setMap.home_new_arrivals_ids
+            : (setMap.home_new_arrivals_ids ? JSON.stringify(setMap.home_new_arrivals_ids) : '')
         });
 
         try {
@@ -946,6 +949,11 @@ export default function App() {
           budget_dzd: setMap.budget_dzd !== undefined ? setMap.budget_dzd : prev.budget_dzd,
           budget_eur: setMap.budget_eur !== undefined ? setMap.budget_eur : prev.budget_eur,
           budget_rate: setMap.budget_rate !== undefined ? setMap.budget_rate : prev.budget_rate,
+          home_new_arrivals_ids: setMap.home_new_arrivals_ids !== undefined
+            ? (typeof setMap.home_new_arrivals_ids === 'string'
+                ? setMap.home_new_arrivals_ids
+                : JSON.stringify(setMap.home_new_arrivals_ids))
+            : prev.home_new_arrivals_ids,
         }));
       }
 
@@ -3159,6 +3167,18 @@ setGiftConfig(config);
     showToast("✓ Settings updated successfully!");
   };
 
+  const handleSaveHomeNewArrivals = async (ids: string[]) => {
+    const value = JSON.stringify(ids.slice(0, 12));
+    setSettings((prev) => ({ ...prev, home_new_arrivals_ids: value }));
+    try {
+      await supabase.from('settings').upsert([{ key: 'home_new_arrivals_ids', value }]);
+      showToast('✓ Home New Arrivals selection saved!');
+    } catch (e) {
+      console.error('Failed to save home new arrivals:', e);
+      showToast('Failed to save New Arrivals selection', 'error');
+    }
+  };
+
   // ── NOTES MUTATIONS ──
   const handleSaveNote = async (content: string) => {
     const payload: Note = {
@@ -3775,6 +3795,7 @@ setGiftConfig(config);
                 preorderItems={preorderItems}
                 expenses={expenses}
                 onSaveSettings={handleSaveSettings}
+                onSaveHomeNewArrivals={handleSaveHomeNewArrivals}
                 showToast={showToast}
               />
             )}

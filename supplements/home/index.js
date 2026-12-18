@@ -585,6 +585,7 @@ function renderProductListToContainer(containerId, productList, lang) {
 }
 
 let _rawOrders = [];
+let _newArrivalIds = [];
 
 function getBestSellerSessionSeed() {
   return Math.floor(Math.random() * 1000000000) + Date.now();
@@ -668,11 +669,20 @@ function renderProducts(lang) {
   const bestSellers = getDynamicBestSellers(products, _rawOrders);
   renderProductListToContainer("bestSellersGrid", bestSellers, lang);
 
-  // 2. New Arrivals: sort in-stock products desc by createdAt, up to 12 items
-  const newArrivals = [...inStockProducts]
-    .filter((p) => !isBundleProduct(p))
-    .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))
-    .slice(0, 12);
+  // 2. New Arrivals: manual selection (panel) or fallback to latest in-stock non-bundles.
+  let newArrivals = [];
+  if (Array.isArray(_newArrivalIds) && _newArrivalIds.length > 0) {
+    const byId = new Map(products.map((p) => [String(p.id), p]));
+    newArrivals = _newArrivalIds
+      .map((id) => byId.get(String(id)))
+      .filter((p) => p && Number(p.stock) > 0 && !isBundleProduct(p))
+      .slice(0, 12);
+  } else {
+    newArrivals = [...inStockProducts]
+      .filter((p) => !isBundleProduct(p))
+      .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))
+      .slice(0, 12);
+  }
   renderProductListToContainer("newArrivalsGrid", newArrivals, lang);
 
   // 3. Bundles & Packs: active in-stock bundle items only
@@ -892,6 +902,24 @@ async function loadInitialData() {
     if (Array.isArray(_rawOrders)) {
       _topSoldIds = computeTopSoldIds(_rawOrders, products);
     }
+
+    // ── Home New Arrivals selection (manual) ──
+    try {
+      const row = (Array.isArray(res.settings) ? res.settings : []).find((s) => s && s.key === "home_new_arrivals_ids");
+      const raw = row ? row.value : null;
+      const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
+      const seen = new Set();
+      _newArrivalIds = Array.isArray(parsed)
+        ? parsed.map((id) => String(id).trim()).filter((id) => {
+            if (!id || seen.has(id)) return false;
+            seen.add(id);
+            return true;
+          }).slice(0, 12)
+        : [];
+    } catch (e) {
+      _newArrivalIds = [];
+    }
+
     renderProducts(currentLang);
 
     // ── Bundle banner ──
