@@ -728,6 +728,9 @@
             list.sort((a, b) => a.name.localeCompare(b.name));
             break;
         }
+
+        // Always show out-of-stock products last; stable sort keeps the chosen order within each group.
+        list.sort((a, b) => (Number(a.stock) <= 0 ? 1 : 0) - (Number(b.stock) <= 0 ? 1 : 0));
         return list;
       }
 
