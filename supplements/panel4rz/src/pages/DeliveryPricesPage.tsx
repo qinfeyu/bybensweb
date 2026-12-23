@@ -77,33 +77,35 @@ export const DeliveryPricesPage: React.FC<DeliveryPricesPageProps> = ({
 
       const fetchCommunes = async (code: string, info: any) => {
         const wilayaId = info?.wilaya_id ?? code;
-        for (let attempt = 0; attempt < 5; attempt++) {
+        for (let attempt = 0; attempt < 6; attempt++) {
           try {
             const r = await fetch(`/api/ecotrack?action=packers_reference&wilaya_id=${encodeURIComponent(String(wilayaId))}`);
             const body = await r.json().catch(() => null);
             const upstream429 = r.status === 429 || body?.status === 429;
             if (upstream429) {
-              await new Promise((resolve) => setTimeout(resolve, 1200 * (attempt + 1)));
+              await new Promise((resolve) => setTimeout(resolve, 2000 * (attempt + 1)));
               continue;
             }
             if (!r.ok || !body?.success) {
-              if (attempt < 4) {
-                await new Promise((resolve) => setTimeout(resolve, 600 * (attempt + 1)));
+              if (attempt < 5) {
+                await new Promise((resolve) => setTimeout(resolve, 800 * (attempt + 1)));
                 continue;
               }
               errors.push({ code, name: info?.name || '', status: r.status, error: body?.error || 'Failed to fetch communes' });
-              return;
+              return false;
             }
             info.communes = Array.isArray(body.communes) ? body.communes : [];
-            return;
+            return true;
           } catch (err: any) {
-            if (attempt === 4) errors.push({ code, name: info?.name || '', error: err?.message || 'Network error' });
-            else await new Promise((resolve) => setTimeout(resolve, 700 * (attempt + 1)));
+            if (attempt === 5) {
+              errors.push({ code, name: info?.name || '', error: err?.message || 'Network error' });
+              return false;
+            }
+            await new Promise((resolve) => setTimeout(resolve, 800 * (attempt + 1)));
           }
         }
-        if (!Array.isArray(info.communes) || info.communes.length === 0) {
-          errors.push({ code, name: info?.name || '', error: 'Failed after retries' });
-        }
+        errors.push({ code, name: info?.name || '', error: 'Failed after retries' });
+        return false;
       };
 
       let cursor = 0;
@@ -119,6 +121,20 @@ export const DeliveryPricesPage: React.FC<DeliveryPricesPageProps> = ({
         }
       }
       await Promise.all(Array.from({ length: Math.min(concurrency, entries.length || 1) }, () => worker()));
+
+      // Retry failed/empty wilayas once more, slowly.
+      const failed = entries.filter(([, info]) => !Array.isArray(info?.communes) || info.communes.length === 0);
+      if (failed.length > 0) {
+        setDownloadProgress(`retry ${failed.length}...`);
+        for (const [code, info] of failed) {
+          // remove previous errors for this code
+          for (let i = errors.length - 1; i >= 0; i--) {
+            if (String(errors[i]?.code) === String(code)) errors.splice(i, 1);
+          }
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+          await fetchCommunes(code, info);
+        }
+      }
 
       const out = {
         ...data,
