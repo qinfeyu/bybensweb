@@ -54,10 +54,12 @@ export const DeliveryPricesPage: React.FC<DeliveryPricesPageProps> = ({
 
   // Packers reference download
   const [isDownloadingRef, setIsDownloadingRef] = useState(false);
+  const [downloadProgress, setDownloadProgress] = useState('');
 
   const handleDownloadPackersReference = async () => {
     if (isDownloadingRef) return;
     setIsDownloadingRef(true);
+    setDownloadProgress('wilayas...');
     try {
       const res = await fetch('/api/ecotrack?action=packers_reference');
       const data = await res.json().catch(() => null);
@@ -67,7 +69,60 @@ export const DeliveryPricesPage: React.FC<DeliveryPricesPageProps> = ({
         return;
       }
 
-      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const wilayas = (data.wilayas && typeof data.wilayas === 'object') ? data.wilayas : {};
+      const entries = Object.entries(wilayas) as Array<[string, any]>;
+      const errors: any[] = [];
+      let done = 0;
+      const concurrency = 2;
+
+      const fetchCommunes = async (code: string, info: any) => {
+        const wilayaId = info?.wilaya_id ?? code;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          try {
+            const r = await fetch(`/api/ecotrack?action=packers_reference&wilaya_id=${encodeURIComponent(String(wilayaId))}`);
+            const body = await r.json().catch(() => null);
+            if (r.status === 429) {
+              await new Promise((resolve) => setTimeout(resolve, 800 * (attempt + 1)));
+              continue;
+            }
+            if (!r.ok || !body?.success) {
+              errors.push({ code, name: info?.name || '', status: r.status, error: body?.error || 'Failed to fetch communes' });
+              return;
+            }
+            info.communes = Array.isArray(body.communes) ? body.communes : [];
+            return;
+          } catch (err: any) {
+            if (attempt === 2) errors.push({ code, name: info?.name || '', error: err?.message || 'Network error' });
+            else await new Promise((resolve) => setTimeout(resolve, 500 * (attempt + 1)));
+          }
+        }
+        if (!Array.isArray(info.communes) || info.communes.length === 0) {
+          errors.push({ code, name: info?.name || '', error: 'Failed after retries' });
+        }
+      };
+
+      let cursor = 0;
+      async function worker() {
+        while (cursor < entries.length) {
+          const i = cursor++;
+          const [code, info] = entries[i];
+          await fetchCommunes(code, info);
+          done += 1;
+          setDownloadProgress(`${done}/${entries.length}`);
+        }
+      }
+      await Promise.all(Array.from({ length: Math.min(concurrency, entries.length || 1) }, () => worker()));
+
+      const out = {
+        ...data,
+        fetchedAt: new Date().toISOString(),
+        wilayaCount: entries.length,
+        communeCount: entries.reduce((sum, [, info]) => sum + (Array.isArray(info?.communes) ? info.communes.length : 0), 0),
+        errors,
+        wilayas,
+      };
+
+      const blob = new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       const date = new Date().toISOString().slice(0, 10);
@@ -78,14 +133,13 @@ export const DeliveryPricesPage: React.FC<DeliveryPricesPageProps> = ({
       a.remove();
       URL.revokeObjectURL(url);
 
-      const warn = Array.isArray(data.errors) && data.errors.length > 0
-        ? ` (${data.errors.length} wilaya(s) had commune fetch errors)`
-        : '';
-      showToast(`Downloaded Packers reference: ${data.wilayaCount || 0} wilayas, ${data.communeCount || 0} communes${warn}`, warn ? 'info' : 'success');
+      const warn = errors.length > 0 ? ` (${errors.length} wilaya(s) had commune fetch errors)` : '';
+      showToast(`Downloaded Packers reference: ${out.wilayaCount} wilayas, ${out.communeCount} communes${warn}`, warn ? 'info' : 'success');
     } catch (e: any) {
       showToast(e?.message || 'Failed to download Packers reference', 'error');
     } finally {
       setIsDownloadingRef(false);
+      setDownloadProgress('');
     }
   };
 
@@ -311,7 +365,7 @@ export const DeliveryPricesPage: React.FC<DeliveryPricesPageProps> = ({
             className="flex items-center gap-1.5 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold text-xs px-3 py-2 rounded-xl shadow-sm transition-all disabled:opacity-60 disabled:cursor-not-allowed"
           >
             <Download className={`w-3.5 h-3.5 ${isDownloadingRef ? 'animate-pulse' : ''}`} />
-            <span>{isDownloadingRef ? 'Downloading…' : 'Packers Reference'}</span>
+            <span>{isDownloadingRef ? `Downloading ${downloadProgress}` : 'Packers Reference'}</span>
           </button>
 
           <button

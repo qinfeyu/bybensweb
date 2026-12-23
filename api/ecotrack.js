@@ -1,4 +1,4 @@
-const ECOTRACK_API_TOKEN = process.env.ECOTRACK_API_TOKEN || "";
+﻿const ECOTRACK_API_TOKEN = process.env.ECOTRACK_API_TOKEN || "";
 
 // Packers runs on the Ecotrack platform, so only the tenant host changed; paths and
 // payloads are the same. ECOTRACK_API_URL accepts either the full create-order URL
@@ -447,6 +447,39 @@ async function handlePackersReference(req, res) {
   };
 
   try {
+    const wilayaId = req.query.wilaya_id ? String(req.query.wilaya_id).trim() : "";
+
+    // Mode 1: fetch communes for a single wilaya (fast, one upstream call)
+    if (wilayaId) {
+      const communesRes = await fetchJson(
+        `${ecotrackUrl("get/communes")}?api_token=${encodeURIComponent(ECOTRACK_API_TOKEN)}&wilaya_id=${encodeURIComponent(wilayaId)}`
+      );
+      if (!communesRes.ok) {
+        return res.status(502).json({ success: false, error: `Failed to fetch communes for wilaya ${wilayaId} (${communesRes.status}).`, status: communesRes.status, details: communesRes.data });
+      }
+
+      const communeRows = asArray(communesRes.data).filter((row) => row && typeof row === "object" && !Array.isArray(row));
+      const filtered = communeRows.filter((c) => {
+        if (c.wilaya_id === undefined || c.wilaya_id === null || c.wilaya_id === "") return true;
+        return String(c.wilaya_id) === String(wilayaId) || pickWilayaCode({ code: c.wilaya_id }) === pickWilayaCode({ code: wilayaId });
+      });
+
+      const seen = new Set();
+      const communes = [];
+      for (const c of filtered) {
+        const name = pickName(c);
+        if (!name) continue;
+        const key = name.trim().toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        communes.push(name.trim());
+      }
+      communes.sort((a, b) => a.localeCompare(b, "fr", { sensitivity: "base" }));
+
+      return res.status(200).json({ success: true, wilaya_id: wilayaId, communes });
+    }
+
+    // Mode 2: fetch wilayas list only (fast, one upstream call)
     const wilayasRes = await fetchJson(`${ecotrackUrl("get/wilayas")}?api_token=${encodeURIComponent(ECOTRACK_API_TOKEN)}`);
     if (!wilayasRes.ok) {
       return res.status(502).json({ success: false, error: `Failed to fetch wilayas from Packers (${wilayasRes.status}).`, details: wilayasRes.data });
@@ -490,59 +523,21 @@ async function handlePackersReference(req, res) {
       return a.code.localeCompare(b.code);
     });
 
-    const errors = [];
     const result = {};
-    const concurrency = 6;
-    let index = 0;
-    async function worker() {
-      while (index < wilayas.length) {
-        const i = index++;
-        const w = wilayas[i];
-        const wilayaIdParam = w.wilaya_id ?? w.code;
-        const communesRes = await fetchJson(
-          `${ecotrackUrl("get/communes")}?api_token=${encodeURIComponent(ECOTRACK_API_TOKEN)}&wilaya_id=${encodeURIComponent(String(wilayaIdParam))}`
-        );
-
-        if (!communesRes.ok) {
-          errors.push({ code: w.code, name: w.name, status: communesRes.status, error: "Failed to fetch communes" });
-          result[w.code] = { name: w.name, communes: [] };
-          continue;
-        }
-
-        const communeRows = asArray(communesRes.data).filter((row) => row && typeof row === "object" && !Array.isArray(row));
-        const filtered = communeRows.filter((c) => {
-          if (c.wilaya_id === undefined || c.wilaya_id === null || c.wilaya_id === "") return true;
-          return String(c.wilaya_id) === String(wilayaIdParam) || pickWilayaCode({ code: c.wilaya_id }) === w.code;
-        });
-
-        const seen = new Set();
-        const communes = [];
-        for (const c of filtered) {
-          const name = pickName(c);
-          if (!name) continue;
-          const key = name.trim().toLowerCase();
-          if (seen.has(key)) continue;
-          seen.add(key);
-          communes.push(name.trim());
-        }
-        communes.sort((a, b) => a.localeCompare(b, "fr", { sensitivity: "base" }));
-        result[w.code] = { name: w.name, communes };
-      }
+    for (const w of wilayas) {
+      result[w.code] = { name: w.name, wilaya_id: w.wilaya_id, communes: [] };
     }
-
-    await Promise.all(Array.from({ length: Math.min(concurrency, wilayas.length) }, () => worker()));
 
     const payload = {
       success: true,
       source: ECOTRACK_BASE_URL,
       fetchedAt: new Date().toISOString(),
       wilayaCount: Object.keys(result).length,
-      communeCount: Object.values(result).reduce((sum, w) => sum + (Array.isArray(w.communes) ? w.communes.length : 0), 0),
-      errors,
+      communeCount: 0,
+      errors: [],
       wilayas: result,
     };
 
-    // When parsing yields nothing, include a small raw-shape hint to debug API format mismatches.
     if (payload.wilayaCount === 0) {
       const sample = Array.isArray(rawWilayas) ? rawWilayas.slice(0, 2) : rawWilayas;
       let sampleStr = "";
@@ -559,7 +554,6 @@ async function handlePackersReference(req, res) {
     return res.status(500).json({ success: false, error: err.message || "Internal server error" });
   }
 }
-
 module.exports = async function handler(req, res) {
   if (req.method === "GET") res.setHeader("Cache-Control", "no-store");
   res.setHeader("Access-Control-Allow-Origin", "*");
@@ -581,3 +575,4 @@ module.exports = async function handler(req, res) {
     return res.status(405).json({ error: "Method not allowed" });
   }
 };
+
