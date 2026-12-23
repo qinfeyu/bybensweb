@@ -414,23 +414,28 @@ async function handlePackersReference(req, res) {
   const asArray = (data) => {
     if (Array.isArray(data)) return data;
     if (data && typeof data === "object") {
-      if (Array.isArray(data.data)) return data.data;
-      if (Array.isArray(data.wilayas)) return data.wilayas;
-      if (Array.isArray(data.communes)) return data.communes;
+      for (const key of ["data", "wilayas", "communes", "results", "items", "list"]) {
+        if (Array.isArray(data[key])) return data[key];
+      }
       return Object.values(data);
     }
     return [];
   };
 
   const pickWilayaCode = (row) => {
-    const raw = row?.code ?? row?.code_wilaya ?? row?.wilaya_id ?? row?.id ?? row?.numero;
+    const raw = row?.code ?? row?.code_wilaya ?? row?.wilaya_id ?? row?.id ?? row?.numero ?? row?.wilaya_code;
     if (raw === undefined || raw === null || raw === "") return "";
     const digits = String(raw).trim().match(/\d+/);
     if (!digits) return String(raw).trim();
     return String(Number(digits[0])).padStart(2, "0");
   };
 
-  const pickName = (row) => String(row?.nom ?? row?.name ?? row?.wilaya ?? row?.libelle ?? "").trim();
+  const pickName = (row) => String(
+    row?.nom ?? row?.name ?? row?.wilaya ?? row?.libelle ??
+    row?.wilaya_name ?? row?.wilaya_name_ascii ?? row?.name_wilaya ??
+    row?.commune_name ?? row?.commune_name_ascii ?? row?.nom_commune ?? row?.name_commune ??
+    ""
+  ).trim();
 
   const fetchJson = async (url) => {
     const r = await fetch(url, {
@@ -447,14 +452,36 @@ async function handlePackersReference(req, res) {
       return res.status(502).json({ success: false, error: `Failed to fetch wilayas from Packers (${wilayasRes.status}).`, details: wilayasRes.data });
     }
 
-    const wilayaRows = asArray(wilayasRes.data).filter((row) => row && typeof row === "object" && !Array.isArray(row));
+    const rawWilayas = wilayasRes.data;
+    let wilayaRows = asArray(rawWilayas);
+
+    // Handle shape: { "1": "Adrar", "2": "Chlef" } (values are strings/numbers)
+    if (rawWilayas && typeof rawWilayas === "object" && !Array.isArray(rawWilayas)) {
+      const entries = Object.entries(rawWilayas);
+      const values = entries.map(([, v]) => v);
+      const allScalar = values.length > 0 && values.every((v) => typeof v === "string" || typeof v === "number");
+      if (allScalar) {
+        wilayaRows = entries.map(([k, v]) => ({ __key: k, nom: String(v ?? "") }));
+      } else if (wilayaRows.length === 0) {
+        wilayaRows = entries.map(([k, v]) => {
+          if (v && typeof v === "object" && !Array.isArray(v)) return { __key: k, ...v };
+          return { __key: k, nom: String(v ?? "") };
+        });
+      }
+    }
+
     const wilayas = wilayaRows
-      .map((row) => ({
-        code: pickWilayaCode(row),
-        name: pickName(row),
-        wilaya_id: row?.id ?? row?.wilaya_id ?? row?.code ?? row?.code_wilaya ?? null,
-      }))
-      .filter((w) => w.code && w.name);
+      .map((row) => {
+        if (!row || typeof row !== "object" || Array.isArray(row)) return null;
+        const code = pickWilayaCode(row) || pickWilayaCode({ code: row.__key });
+        const name = pickName(row);
+        return {
+          code,
+          name,
+          wilaya_id: row?.id ?? row?.wilaya_id ?? row?.code ?? row?.code_wilaya ?? row?.__key ?? null,
+        };
+      })
+      .filter((w) => w && w.code && w.name);
 
     wilayas.sort((a, b) => {
       const na = Number(a.code);
@@ -505,7 +532,7 @@ async function handlePackersReference(req, res) {
 
     await Promise.all(Array.from({ length: Math.min(concurrency, wilayas.length) }, () => worker()));
 
-    return res.status(200).json({
+    const payload = {
       success: true,
       source: ECOTRACK_BASE_URL,
       fetchedAt: new Date().toISOString(),
@@ -513,7 +540,21 @@ async function handlePackersReference(req, res) {
       communeCount: Object.values(result).reduce((sum, w) => sum + (Array.isArray(w.communes) ? w.communes.length : 0), 0),
       errors,
       wilayas: result,
-    });
+    };
+
+    // When parsing yields nothing, include a small raw-shape hint to debug API format mismatches.
+    if (payload.wilayaCount === 0) {
+      const sample = Array.isArray(rawWilayas) ? rawWilayas.slice(0, 2) : rawWilayas;
+      let sampleStr = "";
+      try { sampleStr = JSON.stringify(sample); } catch (_) { sampleStr = String(sample); }
+      payload.debug = {
+        rawType: Array.isArray(rawWilayas) ? "array" : typeof rawWilayas,
+        rawKeys: rawWilayas && typeof rawWilayas === "object" && !Array.isArray(rawWilayas) ? Object.keys(rawWilayas).slice(0, 20) : undefined,
+        sample: sampleStr.slice(0, 4000),
+      };
+    }
+
+    return res.status(200).json(payload);
   } catch (err) {
     return res.status(500).json({ success: false, error: err.message || "Internal server error" });
   }
