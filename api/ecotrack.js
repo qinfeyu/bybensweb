@@ -455,7 +455,8 @@ async function handlePackersReference(req, res) {
         `${ecotrackUrl("get/communes")}?api_token=${encodeURIComponent(ECOTRACK_API_TOKEN)}&wilaya_id=${encodeURIComponent(wilayaId)}`
       );
       if (!communesRes.ok) {
-        return res.status(502).json({ success: false, error: `Failed to fetch communes for wilaya ${wilayaId} (${communesRes.status}).`, status: communesRes.status, details: communesRes.data });
+        const status = communesRes.status === 429 ? 429 : 502;
+        return res.status(status).json({ success: false, error: `Failed to fetch communes for wilaya ${wilayaId} (${communesRes.status}).`, status: communesRes.status, details: communesRes.data });
       }
 
       const communeRows = asArray(communesRes.data).filter((row) => row && typeof row === "object" && !Array.isArray(row));

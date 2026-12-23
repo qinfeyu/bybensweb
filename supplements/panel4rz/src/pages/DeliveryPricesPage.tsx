@@ -73,27 +73,32 @@ export const DeliveryPricesPage: React.FC<DeliveryPricesPageProps> = ({
       const entries = Object.entries(wilayas) as Array<[string, any]>;
       const errors: any[] = [];
       let done = 0;
-      const concurrency = 2;
+      const concurrency = 1;
 
       const fetchCommunes = async (code: string, info: any) => {
         const wilayaId = info?.wilaya_id ?? code;
-        for (let attempt = 0; attempt < 3; attempt++) {
+        for (let attempt = 0; attempt < 5; attempt++) {
           try {
             const r = await fetch(`/api/ecotrack?action=packers_reference&wilaya_id=${encodeURIComponent(String(wilayaId))}`);
             const body = await r.json().catch(() => null);
-            if (r.status === 429) {
-              await new Promise((resolve) => setTimeout(resolve, 800 * (attempt + 1)));
+            const upstream429 = r.status === 429 || body?.status === 429;
+            if (upstream429) {
+              await new Promise((resolve) => setTimeout(resolve, 1200 * (attempt + 1)));
               continue;
             }
             if (!r.ok || !body?.success) {
+              if (attempt < 4) {
+                await new Promise((resolve) => setTimeout(resolve, 600 * (attempt + 1)));
+                continue;
+              }
               errors.push({ code, name: info?.name || '', status: r.status, error: body?.error || 'Failed to fetch communes' });
               return;
             }
             info.communes = Array.isArray(body.communes) ? body.communes : [];
             return;
           } catch (err: any) {
-            if (attempt === 2) errors.push({ code, name: info?.name || '', error: err?.message || 'Network error' });
-            else await new Promise((resolve) => setTimeout(resolve, 500 * (attempt + 1)));
+            if (attempt === 4) errors.push({ code, name: info?.name || '', error: err?.message || 'Network error' });
+            else await new Promise((resolve) => setTimeout(resolve, 700 * (attempt + 1)));
           }
         }
         if (!Array.isArray(info.communes) || info.communes.length === 0) {
@@ -109,6 +114,8 @@ export const DeliveryPricesPage: React.FC<DeliveryPricesPageProps> = ({
           await fetchCommunes(code, info);
           done += 1;
           setDownloadProgress(`${done}/${entries.length}`);
+          // small delay to avoid Packers rate limits
+          await new Promise((resolve) => setTimeout(resolve, 250));
         }
       }
       await Promise.all(Array.from({ length: Math.min(concurrency, entries.length || 1) }, () => worker()));
