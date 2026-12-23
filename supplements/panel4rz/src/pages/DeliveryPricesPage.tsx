@@ -59,7 +59,7 @@ export const DeliveryPricesPage: React.FC<DeliveryPricesPageProps> = ({
     if (isDownloadingRef) return;
     setIsDownloadingRef(true);
     try {
-      const res = await fetch('/api/packers-reference');
+      const res = await fetch('/api/ecotrack?action=packers_reference');
       const data = await res.json().catch(() => null);
       if (!res.ok || !data?.success) {
         const msg = data?.error || `Failed to fetch Packers reference (${res.status})`;
