@@ -15,7 +15,8 @@ import {
   ArrowUpDown,
   Eye,
   EyeOff,
-  AlertCircle
+  AlertCircle,
+  Download
 } from 'lucide-react';
 
 interface DeliveryPricesPageProps {
@@ -50,6 +51,43 @@ export const DeliveryPricesPage: React.FC<DeliveryPricesPageProps> = ({
   const [isBulkAdjustModalOpen, setIsBulkAdjustModalOpen] = useState(false);
   const [bulkHomeAdjustment, setBulkHomeAdjustment] = useState<number>(0);
   const [bulkOfficeAdjustment, setBulkOfficeAdjustment] = useState<number>(0);
+
+  // Packers reference download
+  const [isDownloadingRef, setIsDownloadingRef] = useState(false);
+
+  const handleDownloadPackersReference = async () => {
+    if (isDownloadingRef) return;
+    setIsDownloadingRef(true);
+    try {
+      const res = await fetch('/api/packers-reference');
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.success) {
+        const msg = data?.error || `Failed to fetch Packers reference (${res.status})`;
+        showToast(msg, 'error');
+        return;
+      }
+
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const date = new Date().toISOString().slice(0, 10);
+      a.href = url;
+      a.download = `packers-wilayas-communes-${date}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+
+      const warn = Array.isArray(data.errors) && data.errors.length > 0
+        ? ` (${data.errors.length} wilaya(s) had commune fetch errors)`
+        : '';
+      showToast(`Downloaded Packers reference: ${data.wilayaCount || 0} wilayas, ${data.communeCount || 0} communes${warn}`, warn ? 'info' : 'success');
+    } catch (e: any) {
+      showToast(e?.message || 'Failed to download Packers reference', 'error');
+    } finally {
+      setIsDownloadingRef(false);
+    }
+  };
 
   // Filter & Sort
   const sortedDeliveryPrices = useMemo(() => {
@@ -266,6 +304,16 @@ export const DeliveryPricesPage: React.FC<DeliveryPricesPageProps> = ({
 
         {/* Action Buttons */}
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={handleDownloadPackersReference}
+            disabled={isDownloadingRef}
+            title="Download Packers (Ecotrack) wilayas & communes as JSON reference for diffing"
+            className="flex items-center gap-1.5 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold text-xs px-3 py-2 rounded-xl shadow-sm transition-all disabled:opacity-60 disabled:cursor-not-allowed"
+          >
+            <Download className={`w-3.5 h-3.5 ${isDownloadingRef ? 'animate-pulse' : ''}`} />
+            <span>{isDownloadingRef ? 'Downloading…' : 'Packers Reference'}</span>
+          </button>
+
           <button
             onClick={() => setIsBulkAdjustModalOpen(true)}
             className="flex items-center gap-1.5 bg-indigo-700 hover:bg-indigo-800 text-white font-semibold text-xs px-3 py-2 rounded-xl shadow-sm transition-all"
