@@ -304,9 +304,12 @@ async function computeAuthoritativeOrder({ items, promoCode, deliveryType, wilay
 }
 
 async function sendTelegram(message) {
-  if (!TELEGRAM_BOT_TOKEN || !TELEGRAM_CHAT_ID) return;
+  if (!TELEGRAM_BOT_TOKEN || !TELEGRAM_CHAT_ID) {
+    console.error("[submit-order] Telegram skipped: missing TELEGRAM_BOT_TOKEN or chat id env var");
+    return { ok: false, error: "missing_env" };
+  }
   try {
-    await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`, {
+    const tgRes = await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -315,7 +318,17 @@ async function sendTelegram(message) {
         parse_mode: "HTML",
       }),
     });
-  } catch (_) {}
+    const tgBody = await tgRes.json().catch(() => null);
+    if (!tgRes.ok || !tgBody || tgBody.ok !== true) {
+      const desc = (tgBody && (tgBody.description || tgBody.error_code)) || tgRes.statusText || "unknown";
+      console.error(`[submit-order] Telegram API error: HTTP ${tgRes.status} — ${desc}`);
+      return { ok: false, error: `telegram_http_${tgRes.status}`, description: String(desc) };
+    }
+    return { ok: true };
+  } catch (e) {
+    console.error(`[submit-order] Telegram send failed: ${e && e.message}`);
+    return { ok: false, error: e && e.message ? String(e.message) : "network_error" };
+  }
 }
 
 // Maximum nesting depth for composite bundle packs (a bundle inside a bundle).
@@ -1054,9 +1067,24 @@ module.exports = async function handler(req, res) {
       stockWarning +
       `💰 Total: ${escapeHtml(String(total || 0))} DA`;
 
-    await sendTelegram(telegramMsg).catch(() => {});
+    const telegramResult = await sendTelegram(telegramMsg).catch((e) => ({
+      ok: false,
+      error: e && e.message ? String(e.message) : "unexpected",
+    }));
+    if (!telegramResult || telegramResult.ok !== true) {
+      console.error("[submit-order] Order saved but Telegram notification failed", {
+        orderId: id,
+        source,
+        telegram: telegramResult || null,
+      });
+    }
 
-    return res.status(200).json({ success: true, id });
+    return res.status(200).json({
+      success: true,
+      id,
+      telegramSent: !!(telegramResult && telegramResult.ok),
+      ...(telegramResult && telegramResult.ok ? {} : { telegramError: (telegramResult && telegramResult.error) || "unknown" }),
+    });
   } catch (err) {
     const status = Number(err && err.status) || 500;
     return res.status(status).json({ success: false, error: err.message || "Failed to submit order" });
