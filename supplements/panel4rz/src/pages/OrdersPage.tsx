@@ -44,13 +44,12 @@ export function formatOrderShortSummary(items: any[]): string {
   }).join(", ");
 }
 
-const ECOTRACK_PRODUIT_MAX_LENGTH = 250;
-
 export function formatEcotrackProduit(items: any[]): string {
-  const summary = formatOrderShortSummary(items);
-  if (summary.length <= ECOTRACK_PRODUIT_MAX_LENGTH) return summary;
-  const count = Array.isArray(items) ? items.length : 0;
-  return `Pack (${count} article${count === 1 ? '' : 's'})`;
+  const totalUnits = (Array.isArray(items) ? items : []).reduce(
+    (sum, it) => sum + Math.max(0, Number(it?.qty ?? it?.quantity ?? 1) || 0),
+    0,
+  );
+  return `Standard Pack (${totalUnits})`;
 }
 
 interface OrdersPageProps {

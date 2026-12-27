@@ -267,6 +267,37 @@ async function handleGet(req, res) {
   }
 }
 
+// Packers shows `produit` as the parcel description. Always use
+// "Standard Pack (N)" where N is the total number of units in the order.
+async function buildPackersDescription(payload) {
+  if (payload.reference && SUPABASE_URL && SUPABASE_KEY) {
+    try {
+      const res = await fetch(
+        `${SUPABASE_URL}/rest/v1/orders?id=eq.${encodeURIComponent(String(payload.reference))}&select=items`,
+        { headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` } }
+      );
+      if (res.ok) {
+        const rows = await res.json().catch(() => []);
+        const raw = Array.isArray(rows) && rows[0] ? rows[0].items : null;
+        const list = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        if (Array.isArray(list)) {
+          const totalUnits = list.reduce(
+            (sum, it) => sum + Math.max(0, Number(it && (it.qty ?? it.quantity ?? 1)) || 0),
+            0
+          );
+          return `Standard Pack (${totalUnits})`;
+        }
+      }
+    } catch (err) {
+      console.warn("[ecotrack] Could not read order items for description:", err && err.message);
+    }
+  }
+  // Fallback for callers already sending the expected format; never forward
+  // arbitrary (potentially 250+ char) product lists to Packers.
+  const desc = String(payload.produit || '').trim();
+  return /^Standard Pack \(\d+\)$/.test(desc) ? desc : "Standard Pack";
+}
+
 async function handlePost(req, res) {
   try {
     const payload = req.body || {};
@@ -276,15 +307,11 @@ async function handlePost(req, res) {
       return res.status(400).json({ success: false, error: "Missing required Ecotrack fields." });
     }
 
-    // EcoTrack rejects overly long produit values. The panel sends a detailed
-    // "Pack (X articles)" fallback; clamp here too for any other caller.
-    if (String(payload.produit || '').length > 250) {
-      payload.produit = "Pack";
-    }
-
     if (!ECOTRACK_API_TOKEN) {
       return res.status(500).json({ success: false, error: "ECOTRACK_API_TOKEN is not configured on the server." });
     }
+
+    payload.produit = await buildPackersDescription(payload);
 
     // 1. Auto-sanitize Phone Number
     let cleanPhone = String(payload.telephone).replace(/\s+/g, ''); 
