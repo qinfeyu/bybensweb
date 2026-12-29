@@ -273,7 +273,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   };
 
   return (
-    <div className="space-y-6 max-w-5xl mx-auto pb-12">
+    <div className="space-y-6 max-w-5xl mx-auto pb-4">
       {/* Header */}
       <div>
         <h1 className="text-xl font-bold text-slate-900 tracking-tight">System Settings & Configurations</h1>

@@ -133,7 +133,7 @@ export const ExpensesPage: React.FC<ExpensesPageProps> = ({
 
       {/* Expenses Table */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
-        <div className="overflow-x-auto border border-slate-200/80 rounded-2xl bg-white shadow-xs">
+        <div className="overflow-x-auto thin-scrollbar border border-slate-200/80 rounded-2xl bg-white shadow-xs">
           <table className="w-full text-xs text-left text-slate-700 min-w-[600px]">
             <thead className="bg-slate-50 text-slate-500 font-bold border-b border-slate-200 uppercase tracking-wider text-[11px]">
               <tr>
@@ -176,8 +176,8 @@ export const ExpensesPage: React.FC<ExpensesPageProps> = ({
 
       {/* ── ADD EXPENSE MODAL ── */}
       {isModalOpen && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-md w-full max-h-[90vh] overflow-y-auto p-6 space-y-4">
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-end sm:items-center justify-center p-2 sm:p-4">
+          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-md w-full max-h-[calc(100dvh-1rem)] sm:max-h-[90vh] overflow-y-auto p-6 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="font-bold text-slate-900 text-base">Add New Expense</h3>
               <button onClick={() => setIsModalOpen(false)} className="text-slate-400 hover:text-slate-600 p-1 rounded-lg">

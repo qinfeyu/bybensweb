@@ -1,9 +1,86 @@
 @import "tailwindcss";
 
 @layer base {
+  html,
+  body,
+  #root {
+    min-height: 100%;
+  }
+
   body {
     @apply bg-slate-50 text-slate-900 font-sans antialiased selection:bg-red-100 selection:text-red-900;
+    -webkit-tap-highlight-color: transparent;
   }
+
+  button,
+  [role="button"],
+  input,
+  select,
+  textarea {
+    touch-action: manipulation;
+  }
+}
+
+/* Safe-area helpers for mobile bottom nav / floating bars */
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.bottom-safe {
+  bottom: env(safe-area-inset-bottom);
+}
+
+/* Missing Tailwind animation utilities used across the panel (no tailwindcss-animate plugin installed). */
+@keyframes bb-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes bb-zoom-in-95 {
+  from { opacity: 0; transform: scale(0.95); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes bb-slide-in-from-top-2 {
+  from { transform: translateY(-0.5rem); }
+  to { transform: translateY(0); }
+}
+@keyframes bb-slide-in-from-bottom-4 {
+  from { transform: translateY(1rem); }
+  to { transform: translateY(0); }
+}
+@keyframes bb-slide-in-from-left {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(0); }
+}
+
+.animate-in {
+  animation-duration: 180ms;
+  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  animation-fill-mode: both;
+}
+.fade-in {
+  animation-name: bb-fade-in;
+}
+.zoom-in-95 {
+  animation-name: bb-zoom-in-95;
+}
+.slide-in-from-top-2 {
+  animation-name: bb-slide-in-from-top-2;
+}
+.slide-in-from-bottom-4 {
+  animation-name: bb-slide-in-from-bottom-4;
+}
+.slide-in-from-left {
+  animation-name: bb-slide-in-from-left;
+}
+.fade-in.zoom-in-95 {
+  animation-name: bb-fade-in, bb-zoom-in-95;
+}
+.fade-in.slide-in-from-top-2 {
+  animation-name: bb-fade-in, bb-slide-in-from-top-2;
+}
+.fade-in.slide-in-from-bottom-4,
+.slide-in-from-bottom-4.fade-in {
+  animation-name: bb-fade-in, bb-slide-in-from-bottom-4;
 }
 
 /* Custom scrollbars & Hide Scrollbar Utilities */

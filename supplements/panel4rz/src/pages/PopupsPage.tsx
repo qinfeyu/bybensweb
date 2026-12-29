@@ -297,17 +297,17 @@ export default function PopupsPage({ popups, onSavePopup, onDeletePopup, showToa
       </div>
 
       {editing && (
-        <div className="fixed inset-0 z-[200] bg-black/50 p-4 overflow-y-auto" onClick={(e) => e.target === e.currentTarget && closeEditor()}>
-          <div className="max-w-4xl mx-auto bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-4">
-            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3">
-              <div>
+        <div className="fixed inset-0 z-[200] bg-black/50 p-2 sm:p-4 overflow-y-auto" onClick={(e) => e.target === e.currentTarget && closeEditor()}>
+          <div className="max-w-4xl mx-auto bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-2 sm:my-4 min-h-0">
+            <div className="px-4 sm:px-5 py-4 border-b border-slate-100 flex items-start sm:items-center justify-between gap-3 sticky top-0 bg-white z-10">
+              <div className="min-w-0">
                 <h2 className="text-base font-extrabold text-slate-900">{isNew ? 'New Popup' : 'Edit Popup'}</h2>
                 <p className="text-xs text-slate-500">Storefront modal announcement. Save to apply changes.</p>
               </div>
-              <button type="button" onClick={closeEditor} className="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"><X className="w-5 h-5" /></button>
+              <button type="button" onClick={closeEditor} className="p-2.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 min-h-10 min-w-10 flex items-center justify-center shrink-0"><X className="w-5 h-5" /></button>
             </div>
 
-            <div className="p-5 space-y-6">
+            <div className="p-4 sm:p-5 space-y-6">
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <label className="flex items-center gap-3 px-3 py-3 rounded-xl border border-slate-200 bg-slate-50/50">
                   <input type="checkbox" checked={!!editing.enabled} onChange={(e) => updateField('enabled', e.target.checked)} className="w-4 h-4 accent-red-600" />

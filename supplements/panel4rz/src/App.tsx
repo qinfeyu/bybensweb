@@ -3430,14 +3430,14 @@ setGiftConfig(config);
   };
 
   return (
-    <div className="h-screen bg-slate-50 flex flex-col font-sans antialiased text-slate-900 overflow-hidden">
+    <div className="min-h-[100dvh] h-[100dvh] bg-slate-50 flex flex-col font-sans antialiased text-slate-900 overflow-hidden">
       {/* Toast Notifications */}
-      <div className="fixed top-4 right-4 z-50 flex flex-col gap-2 pointer-events-none max-w-sm w-full px-4 sm:px-0">
+      <div className="fixed top-3 left-3 right-3 sm:top-4 sm:left-auto sm:right-4 z-50 flex flex-col gap-2 pointer-events-none sm:max-w-sm sm:w-full">
         {toasts.map(toast => (
           <div
             key={toast.id}
             onClick={() => dismissToast(toast.id)}
-            className={`pointer-events-auto p-4 rounded-xl shadow-lg border text-xs font-bold flex items-center justify-between gap-3 cursor-pointer transition-all animate-in fade-in slide-in-from-top-2 ${
+            className={`pointer-events-auto p-3.5 sm:p-4 rounded-xl shadow-lg border text-xs font-bold flex items-center justify-between gap-3 cursor-pointer transition-all animate-in fade-in slide-in-from-top-2 ${
               toast.type === 'error'
                 ? 'bg-rose-900 text-white border-rose-800'
                 : toast.type === 'info'
@@ -3445,8 +3445,8 @@ setGiftConfig(config);
                 : 'bg-emerald-900 text-white border-emerald-800'
             }`}
           >
-            <span>{toast.message}</span>
-            <span className="opacity-60 text-[10px]">✕</span>
+            <span className="min-w-0 break-words">{toast.message}</span>
+            <span className="opacity-60 text-[10px] shrink-0">✕</span>
           </div>
         ))}
       </div>
@@ -3466,35 +3466,35 @@ setGiftConfig(config);
         />
 
         {/* Content View Container */}
-        <main className="flex-1 overflow-y-auto pb-20 md:pb-8">
+        <main className="flex-1 overflow-y-auto pb-[calc(5.75rem+env(safe-area-inset-bottom))] md:pb-8">
           {/* Top bar: notification bell + search */}
-          <div className="sticky top-0 z-30 bg-slate-50/90 backdrop-blur-md border-b border-slate-200/60 px-3 sm:px-6 lg:px-8 py-2 flex items-center justify-between gap-2 print:hidden">
+          <div className="sticky top-0 z-30 bg-slate-50/90 backdrop-blur-md border-b border-slate-200/60 px-3 sm:px-6 lg:px-8 py-2.5 flex items-center justify-between gap-2 print:hidden">
             {/* Mobile Hamburger Menu Button */}
             <button
               onClick={() => setIsMobileMenuOpen(true)}
-              className="p-2 rounded-xl bg-white border border-slate-200 text-slate-700 md:hidden flex items-center justify-center hover:bg-slate-100 transition-colors shrink-0"
+              className="p-2.5 rounded-xl bg-white border border-slate-200 text-slate-700 md:hidden flex items-center justify-center hover:bg-slate-100 transition-colors shrink-0 min-h-10 min-w-10"
               title="Open Navigation Menu"
             >
               <Menu className="w-4 h-4" />
             </button>
 
-            <div className="flex items-center gap-2 ml-auto">
+            <div className="flex items-center gap-1.5 sm:gap-2 ml-auto min-w-0">
               {/* Budget Counter Pill (EUR & DZD) */}
               <button
                 onClick={() => setIsBudgetModalOpen(true)}
-                className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 bg-slate-900 text-white rounded-xl border border-slate-700/80 hover:border-emerald-500/80 shadow-xs hover:shadow-md transition-all cursor-pointer group text-xs shrink-0"
+                className="flex items-center gap-1 sm:gap-2 px-2 sm:px-3 py-2 bg-slate-900 text-white rounded-xl border border-slate-700/80 hover:border-emerald-500/80 shadow-xs hover:shadow-md transition-all cursor-pointer group text-[11px] sm:text-xs shrink min-w-0 max-w-[180px] sm:max-w-none"
                 title="Click to view/manage budget balances or convert DZD to EUR"
               >
-                <div className="flex items-center gap-1 font-black">
-                  <span className="text-emerald-400">€</span>
-                  <span className="font-extrabold text-white tracking-tight">
+                <div className="flex items-center gap-1 font-black min-w-0">
+                  <span className="text-emerald-400 shrink-0">€</span>
+                  <span className="font-extrabold text-white tracking-tight truncate">
                     {Number(settings.budget_eur || 0).toLocaleString('fr-DZ')}
                   </span>
                 </div>
-                <div className="h-3 w-px bg-slate-700 mx-0.5" />
-                <div className="flex items-center gap-1 font-black">
-                  <span className="text-amber-400">DA</span>
-                  <span className="font-extrabold text-slate-200 tracking-tight">
+                <div className="h-3 w-px bg-slate-700 mx-0.5 shrink-0" />
+                <div className="flex items-center gap-1 font-black min-w-0">
+                  <span className="text-amber-400 shrink-0">DA</span>
+                  <span className="font-extrabold text-slate-200 tracking-tight truncate">
                     {Number(settings.budget_dzd || 0).toLocaleString('fr-DZ')}
                   </span>
                 </div>
@@ -3506,18 +3506,18 @@ setGiftConfig(config);
                 href="/"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200/80 hover:border-emerald-300 rounded-xl font-bold text-xs transition-all shrink-0 active:scale-95 shadow-2xs group"
+                className="flex items-center gap-1.5 px-2.5 sm:px-3 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200/80 hover:border-emerald-300 rounded-xl font-bold text-xs transition-all shrink-0 active:scale-95 shadow-2xs group min-h-10"
                 title="Open live customer storefront website"
               >
                 <Globe className="w-3.5 h-3.5 text-emerald-600 group-hover:rotate-12 transition-transform" />
                 <span className="hidden sm:inline">Storefront</span>
-                <ExternalLink className="w-3 h-3 text-emerald-600/70" />
+                <ExternalLink className="w-3 h-3 text-emerald-600/70 hidden sm:inline" />
               </a>
 
               {/* Global Search Trigger */}
               <button
                 onClick={() => setSearchOpen(true)}
-                className="flex items-center gap-2 text-xs text-slate-400 bg-white border border-slate-200 rounded-xl p-2 sm:px-3 sm:py-2 hover:shadow-sm hover:border-slate-300 transition-all w-9 sm:w-48 text-left justify-center sm:justify-start shrink-0"
+                className="flex items-center gap-2 text-xs text-slate-400 bg-white border border-slate-200 rounded-xl p-2.5 sm:px-3 sm:py-2 hover:shadow-sm hover:border-slate-300 transition-all min-w-10 min-h-10 sm:w-48 text-left justify-center sm:justify-start shrink-0"
                 title="Search..."
               >
                 <Search className="w-3.5 h-3.5 shrink-0 text-slate-500" />
@@ -3529,7 +3529,7 @@ setGiftConfig(config);
               <div className="relative shrink-0">
                 <button
                   onClick={() => setNotifOpen(v => !v)}
-                  className="relative p-2 rounded-xl bg-white border border-slate-200 hover:shadow-sm transition-all flex items-center justify-center"
+                  className="relative p-2.5 rounded-xl bg-white border border-slate-200 hover:shadow-sm transition-all flex items-center justify-center min-h-10 min-w-10"
                 >
                   <Bell className="w-4 h-4 text-slate-600" />
                   {orders.filter(o => o.status === 'waiting').length > 0 && (
@@ -3540,10 +3540,10 @@ setGiftConfig(config);
                 </button>
                 {/* Notification Dropdown */}
                 {notifOpen && (
-                  <div className="absolute right-0 top-full mt-2 w-80 bg-white border border-slate-200 rounded-2xl shadow-xl z-50 overflow-hidden">
-                    <div className="p-4 border-b border-slate-100 flex items-center justify-between">
+                  <div className="absolute right-0 top-full mt-2 w-[min(20rem,calc(100vw-1.5rem))] bg-white border border-slate-200 rounded-2xl shadow-xl z-50 overflow-hidden">
+                    <div className="p-4 border-b border-slate-100 flex items-center justify-between gap-3">
                       <span className="font-bold text-sm text-slate-900">Notifications</span>
-                      <button onClick={() => setNotifOpen(false)}><X className="w-4 h-4 text-slate-400" /></button>
+                      <button onClick={() => setNotifOpen(false)} className="p-1 rounded-lg hover:bg-slate-100"><X className="w-4 h-4 text-slate-400" /></button>
                     </div>
                     <div className="max-h-72 overflow-y-auto divide-y divide-slate-50">
                       {orders.filter(o => o.status === 'waiting').length === 0 ? (
@@ -3829,47 +3829,47 @@ setGiftConfig(config);
       </div>
 
       {/* ── Mobile Bottom Quick-Navigation Bar ── */}
-      <nav className="fixed bottom-0 left-0 right-0 z-40 md:hidden bg-slate-900/95 backdrop-blur-md border-t border-slate-800 px-2 py-1.5 flex items-center justify-around text-white shadow-2xl">
+      <nav className="fixed bottom-0 left-0 right-0 z-40 md:hidden bg-slate-900/95 backdrop-blur-md border-t border-slate-800 px-2 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] flex items-end justify-around text-white shadow-2xl">
         <button
           onClick={() => setActiveTab('dashboard')}
-          className={`flex flex-col items-center gap-0.5 px-2 py-1 rounded-xl text-[10px] font-bold transition-all ${
-            activeTab === 'dashboard' ? 'text-red-500 bg-slate-800' : 'text-slate-400 hover:text-white'
+          className={`flex flex-col items-center justify-center gap-1 min-w-[52px] min-h-[52px] px-2 py-1.5 rounded-xl text-[10px] font-bold transition-all ${
+            activeTab === 'dashboard' ? 'text-red-400 bg-slate-800' : 'text-slate-400 hover:text-white'
           }`}
         >
-          <LayoutDashboard className="w-4 h-4" />
+          <LayoutDashboard className="w-5 h-5" />
           <span>Home</span>
         </button>
 
         <button
           onClick={() => setActiveTab('inventory')}
-          className={`flex flex-col items-center gap-0.5 px-2 py-1 rounded-xl text-[10px] font-bold transition-all ${
-            activeTab === 'inventory' ? 'text-red-500 bg-slate-800' : 'text-slate-400 hover:text-white'
+          className={`flex flex-col items-center justify-center gap-1 min-w-[52px] min-h-[52px] px-2 py-1.5 rounded-xl text-[10px] font-bold transition-all ${
+            activeTab === 'inventory' ? 'text-red-400 bg-slate-800' : 'text-slate-400 hover:text-white'
           }`}
         >
-          <Boxes className="w-4 h-4" />
+          <Boxes className="w-5 h-5" />
           <span>Stock</span>
         </button>
 
         <button
           onClick={() => setActiveTab('products')}
-          className={`flex flex-col items-center gap-0.5 px-2 py-1 rounded-xl text-[10px] font-bold transition-all ${
-            activeTab === 'products' ? 'text-red-500 bg-slate-800' : 'text-slate-400 hover:text-white'
+          className={`flex flex-col items-center justify-center gap-1 min-w-[52px] min-h-[52px] px-2 py-1.5 rounded-xl text-[10px] font-bold transition-all ${
+            activeTab === 'products' ? 'text-red-400 bg-slate-800' : 'text-slate-400 hover:text-white'
           }`}
         >
-          <ShoppingBag className="w-4 h-4" />
+          <ShoppingBag className="w-5 h-5" />
           <span>Products</span>
         </button>
 
         <button
           onClick={() => setActiveTab('orders')}
-          className={`flex flex-col items-center gap-0.5 px-2 py-1 rounded-xl text-[10px] font-bold transition-all relative ${
-            activeTab === 'orders' ? 'text-red-500 bg-slate-800' : 'text-slate-400 hover:text-white'
+          className={`flex flex-col items-center justify-center gap-1 min-w-[52px] min-h-[52px] px-2 py-1.5 rounded-xl text-[10px] font-bold transition-all relative ${
+            activeTab === 'orders' ? 'text-red-400 bg-slate-800' : 'text-slate-400 hover:text-white'
           }`}
         >
           <span className="relative">
-            <ShoppingCart className="w-4 h-4" />
+            <ShoppingCart className="w-5 h-5" />
             {unpaidCount > 0 && (
-              <span className="absolute -top-1 -right-1 bg-amber-500 text-slate-950 font-black text-[8px] w-3 h-3 rounded-full flex items-center justify-center">
+              <span className="absolute -top-1.5 -right-1.5 bg-amber-500 text-slate-950 font-black text-[8px] min-w-[14px] h-3.5 px-0.5 rounded-full flex items-center justify-center">
                 {unpaidCount}
               </span>
             )}
@@ -3879,27 +3879,27 @@ setGiftConfig(config);
 
         <button
           onClick={() => setActiveTab('pos')}
-          className={`flex flex-col items-center gap-0.5 px-2 py-1 rounded-xl text-[10px] font-bold transition-all ${
-            activeTab === 'pos' ? 'text-red-500 bg-slate-800' : 'text-slate-400 hover:text-white'
+          className={`flex flex-col items-center justify-center gap-1 min-w-[52px] min-h-[52px] px-2 py-1.5 rounded-xl text-[10px] font-bold transition-all ${
+            activeTab === 'pos' ? 'text-red-400 bg-slate-800' : 'text-slate-400 hover:text-white'
           }`}
         >
-          <Calculator className="w-4 h-4" />
+          <Calculator className="w-5 h-5" />
           <span>POS</span>
         </button>
 
         <button
           onClick={() => setIsMobileMenuOpen(true)}
-          className="flex flex-col items-center gap-0.5 px-2 py-1 rounded-xl text-[10px] font-bold text-slate-400 hover:text-white transition-all"
+          className="flex flex-col items-center justify-center gap-1 min-w-[52px] min-h-[52px] px-2 py-1.5 rounded-xl text-[10px] font-bold text-slate-400 hover:text-white transition-all"
         >
-          <Menu className="w-4 h-4" />
+          <Menu className="w-5 h-5" />
           <span>More</span>
         </button>
       </nav>
 
       {/* ── Global Search Modal ── */}
       {searchOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-start justify-center pt-20 px-4" onClick={() => setSearchOpen(false)}>
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden" onClick={e => e.stopPropagation()}>
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-start justify-center p-3 sm:p-4 pt-16 sm:pt-20" onClick={() => setSearchOpen(false)}>
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden max-h-[calc(100dvh-5rem)] flex flex-col" onClick={e => e.stopPropagation()}>
             <div className="flex items-center gap-3 px-4 py-3 border-b border-slate-100">
               <Search className="w-4 h-4 text-slate-400 shrink-0" />
               <input
@@ -3907,33 +3907,33 @@ setGiftConfig(config);
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
                 placeholder="Search orders, products, customers..."
-                className="flex-1 text-sm outline-none text-slate-900 placeholder:text-slate-400"
+                className="flex-1 min-w-0 text-sm outline-none text-slate-900 placeholder:text-slate-400"
                 autoFocus
               />
-              <button onClick={() => setSearchOpen(false)}><X className="w-4 h-4 text-slate-400" /></button>
+              <button onClick={() => setSearchOpen(false)} className="p-1.5 rounded-lg hover:bg-slate-100 shrink-0"><X className="w-4 h-4 text-slate-400" /></button>
             </div>
-            <div className="max-h-96 overflow-y-auto divide-y divide-slate-50">
+            <div className="max-h-[min(24rem,60dvh)] overflow-y-auto divide-y divide-slate-50">
               {searchQuery.trim().length < 2 ? (
                 <div className="p-6 text-center text-xs text-slate-400">Type at least 2 characters to search</div>
               ) : searchResults.length === 0 ? (
                 <div className="p-6 text-center text-xs text-slate-400">No results for &ldquo;{searchQuery}&rdquo;</div>
               ) : searchResults.map((r, i) => (
                 <div key={i} onClick={() => { setActiveTab(r.tab as any); setSearchOpen(false); setSearchQuery(''); }}
-                  className="flex items-center gap-3 px-4 py-3 hover:bg-slate-50 cursor-pointer transition-colors">
-                  <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 text-sm ${r.type === 'order' ? 'bg-blue-50' : r.type === 'product' ? 'bg-emerald-50' : 'bg-sky-50'}`}>
+                  className="flex items-center gap-3 px-4 py-3 hover:bg-slate-50 cursor-pointer transition-colors min-h-[52px]">
+                  <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 text-sm ${r.type === 'order' ? 'bg-blue-50' : r.type === 'product' ? 'bg-emerald-50' : 'bg-sky-50'}`}>
                     {r.type === 'order' ? '📦' : r.type === 'product' ? '🧴' : '👤'}
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="text-xs font-semibold text-slate-900 truncate">{r.title}</div>
-                    <div className="text-[10px] text-slate-400">{r.sub}</div>
+                    <div className="text-[10px] text-slate-400 truncate">{r.sub}</div>
                   </div>
                   <span className="text-[10px] text-slate-400 bg-slate-100 px-2 py-0.5 rounded-full capitalize shrink-0">{r.type}</span>
                 </div>
               ))}
             </div>
-            <div className="px-4 py-2.5 border-t border-slate-100 text-[10px] text-slate-400 flex items-center gap-3">
+            <div className="px-4 py-2.5 border-t border-slate-100 text-[10px] text-slate-400 flex items-center gap-3 flex-wrap">
               <span><kbd className="bg-slate-100 px-1.5 py-0.5 rounded font-mono">Esc</kbd> to close</span>
-              <span><kbd className="bg-slate-100 px-1.5 py-0.5 rounded font-mono">Enter</kbd> to navigate</span>
+              <span className="hidden sm:inline"><kbd className="bg-slate-100 px-1.5 py-0.5 rounded font-mono">Enter</kbd> to navigate</span>
             </div>
           </div>
         </div>

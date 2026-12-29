@@ -938,7 +938,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
 
       {/* Inventory Table */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
-        <div className="overflow-x-auto border border-slate-200/80 rounded-2xl bg-white shadow-xs">
+        <div className="overflow-x-auto thin-scrollbar border border-slate-200/80 rounded-2xl bg-white shadow-xs">
           <table className="w-full text-xs text-left text-slate-700 min-w-[850px]">
             <thead className="bg-slate-50 text-slate-500 font-bold border-b border-slate-200 uppercase tracking-wider text-[11px]">
               <tr>
@@ -1324,7 +1324,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
 
       {/* Sticky Floating Bulk Action Bar for Inventory */}
       {selectedSkuIds.length > 0 && (
-        <div className="fixed bottom-24 sm:bottom-6 left-1/2 -translate-x-1/2 z-40 bg-slate-900 text-white px-4 py-3 rounded-2xl shadow-2xl border border-slate-700 flex items-center justify-between gap-3 max-w-2xl w-[94vw] animate-in slide-in-from-bottom-4">
+        <div className="fixed bottom-[calc(5.75rem+env(safe-area-inset-bottom))] md:bottom-6 left-1/2 -translate-x-1/2 z-40 bg-slate-900 text-white px-4 py-3 rounded-2xl shadow-2xl border border-slate-700 flex items-center justify-between gap-3 max-w-2xl w-[94vw] animate-in slide-in-from-bottom-4">
           <span className="text-xs font-black bg-red-600 px-2.5 py-1 rounded-lg shrink-0">
             {selectedSkuIds.length} SKUs Selected
           </span>
@@ -1436,8 +1436,8 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
 
       {/* ── CSV CONFIRMATION & DIFF PREVIEW MODAL ── */}
       {isCsvConfirmOpen && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-2xl w-full max-h-[85vh] overflow-hidden flex flex-col animate-in fade-in zoom-in-95">
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-end sm:items-center justify-center p-2 sm:p-4">
+          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-2xl w-full max-h-[calc(100dvh-1rem)] sm:max-h-[85vh] overflow-hidden flex flex-col animate-in fade-in zoom-in-95">
             <div className="p-5 border-b border-slate-100 bg-slate-50/50 flex items-center justify-between">
               <div>
                 <h3 className="font-bold text-slate-900 text-base">Confirm CSV Import & Changes</h3>
@@ -1492,8 +1492,8 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
 
       {/* ── BULK RESTOCK MODAL ── */}
       {isBulkRestockOpen && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-3xl w-full max-h-[85vh] overflow-hidden flex flex-col animate-in fade-in zoom-in-95">
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-end sm:items-center justify-center p-2 sm:p-4">
+          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-3xl w-full max-h-[calc(100dvh-1rem)] sm:max-h-[85vh] overflow-hidden flex flex-col animate-in fade-in zoom-in-95">
             <div className="p-5 border-b border-slate-100 bg-slate-50/50 flex items-center justify-between">
               <div>
                 <h3 className="font-bold text-slate-900 text-base">Bulk Restock Inventory</h3>
@@ -1605,8 +1605,8 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
 
       {/* ── ADD / EDIT ITEM MODAL ── */}
       {isAddEditModalOpen && editingItem && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-lg w-full max-h-[90vh] overflow-hidden flex flex-col animate-in fade-in zoom-in-95">
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-end sm:items-center justify-center p-2 sm:p-4">
+          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-lg w-full max-h-[calc(100dvh-1rem)] sm:max-h-[90vh] overflow-hidden flex flex-col animate-in fade-in zoom-in-95">
             {/* Modal Header */}
             <div className="p-5 border-b border-slate-100 bg-slate-50/50 flex items-center justify-between shrink-0">
               <div>

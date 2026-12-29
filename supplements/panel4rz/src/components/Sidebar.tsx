@@ -120,9 +120,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* Brand Header */}
       <div className="p-4 flex items-center justify-between border-b border-slate-800/60 shrink-0">
         {(!isCollapsed || isMobileOpen) && (
-          <div className="flex items-center gap-2">
-            <span className="w-7 h-7 bg-red-700 rounded-lg flex items-center justify-center font-black text-xs">B</span>
-            <span className="font-extrabold text-sm tracking-wider uppercase">BYBENS Panel</span>
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="w-8 h-8 bg-red-700 rounded-lg flex items-center justify-center font-black text-xs shrink-0">B</span>
+            <span className="font-extrabold text-sm tracking-wider uppercase truncate">BYBENS Panel</span>
           </div>
         )}
 
@@ -130,7 +130,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {isMobileOpen ? (
           <button
             onClick={onCloseMobile}
-            className="p-1.5 bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white rounded-lg transition-colors"
+            className="p-2.5 bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white rounded-xl transition-colors min-h-10 min-w-10 flex items-center justify-center"
             aria-label="Close menu"
           >
             <X className="w-5 h-5" />
@@ -138,7 +138,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         ) : (
           <button
             onClick={() => setIsCollapsed(!isCollapsed)}
-            className="p-1.5 bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white rounded-lg transition-colors mx-auto hidden md:flex"
+            className="p-2 bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white rounded-lg transition-colors mx-auto hidden md:flex"
             aria-label="Toggle sidebar collapse"
           >
             {isCollapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
@@ -158,10 +158,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <button
                   type="button"
                   onClick={() => toggleCategoryCollapse(group.title)}
-                  className="w-full flex items-center justify-between px-3 pt-2 pb-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400 hover:text-white transition-colors group/hdr cursor-pointer select-none"
+                  className="w-full flex items-center justify-between px-3 pt-2 pb-1.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-400 hover:text-white transition-colors group/hdr cursor-pointer select-none min-h-9"
                 >
                   <span>{group.title}</span>
-                  <ChevronDown className={`w-3 h-3 text-slate-500 group-hover/hdr:text-slate-300 transition-transform duration-200 ${
+                  <ChevronDown className={`w-3.5 h-3.5 text-slate-500 group-hover/hdr:text-slate-300 transition-transform duration-200 ${
                     isCategoryCollapsed ? '-rotate-90 text-slate-600' : 'rotate-0'
                   }`} />
                 </button>
@@ -176,7 +176,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <button
                     key={item.id}
                     onClick={() => handleTabClick(item.id)}
-                    className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl font-bold text-xs transition-all duration-200 active:scale-[0.98] ${
+                    className={`w-full flex items-center gap-3 px-3 py-3 rounded-xl font-bold text-[13px] sm:text-xs transition-all duration-200 active:scale-[0.98] min-h-[44px] ${
                       isActive
                         ? 'bg-red-600 text-white shadow-sm shadow-red-900/20'
                         : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50'
@@ -186,12 +186,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     <span className="shrink-0 relative">
                       {item.icon}
                       {showCollapsed && !!item.badge && item.badge > 0 && (
-                        <span className="absolute -top-1.5 -right-1.5 bg-amber-500 text-slate-950 font-black text-[9px] w-3.5 h-3.5 rounded-full flex items-center justify-center">
+                        <span className="absolute -top-1.5 -right-1.5 bg-amber-500 text-slate-950 font-black text-[9px] min-w-[14px] h-3.5 px-0.5 rounded-full flex items-center justify-center">
                           {item.badge}
                         </span>
                       )}
                     </span>
-                    {!showCollapsed && <span className="flex-1 text-left">{item.label}</span>}
+                    {!showCollapsed && <span className="flex-1 text-left leading-tight">{item.label}</span>}
                     {!showCollapsed && !!item.badge && item.badge > 0 && (
                       <span className="bg-amber-500 text-slate-950 font-black text-[10px] px-1.5 py-0.5 rounded-full">
                         {item.badge}
@@ -211,21 +211,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
           href="/"
           target="_blank"
           rel="noopener noreferrer"
-          className="w-full flex items-center justify-center gap-2 bg-slate-900 hover:bg-slate-800 border border-slate-700/50 text-slate-300 hover:text-white py-2 px-3 rounded-xl font-bold text-[11px] transition-all shadow-sm group"
+          className="w-full flex items-center justify-center gap-2 bg-slate-900 hover:bg-slate-800 border border-slate-700/50 text-slate-300 hover:text-white py-2.5 px-3 rounded-xl font-bold text-[11px] transition-all shadow-sm group min-h-[42px]"
           title="Open live customer storefront website"
         >
-          <Globe className="w-3.5 h-3.5 text-emerald-400 group-hover:rotate-12 transition-transform" />
+          <Globe className="w-3.5 h-3.5 text-emerald-400 group-hover:rotate-12 transition-transform shrink-0" />
           {(!isCollapsed || isMobileOpen) && <span>Visit Storefront</span>}
-          {(!isCollapsed || isMobileOpen) && <ExternalLink className="w-3 h-3 text-emerald-400/70 ml-auto" />}
+          {(!isCollapsed || isMobileOpen) && <ExternalLink className="w-3 h-3 text-emerald-400/70 ml-auto shrink-0" />}
         </a>
       </div>
 
       {/* Footer User & Auth Controls */}
-      <div className="p-3 border-t border-slate-800/60 text-xs shrink-0">
+      <div className="p-3 border-t border-slate-800/60 text-xs shrink-0 pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:pb-3">
         {(!isCollapsed || isMobileOpen) ? (
           <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-1.5 overflow-hidden text-slate-300 font-medium">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 overflow-hidden text-slate-300 font-medium min-w-0">
                 <UserCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                 <span className="truncate text-[11px] font-bold">{adminEmail || 'admin@bybens.com'}</span>
               </div>
@@ -235,7 +235,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {onLogout && (
               <button
                 onClick={() => { if (onLogout) onLogout(); if (onCloseMobile) onCloseMobile(); }}
-                className="w-full flex items-center justify-center gap-1.5 bg-slate-900 hover:bg-rose-900/80 hover:text-white text-slate-400 py-2 px-3 rounded-xl font-bold text-[11px] transition-all border border-transparent hover:border-rose-800/50"
+                className="w-full flex items-center justify-center gap-1.5 bg-slate-900 hover:bg-rose-900/80 hover:text-white text-slate-400 py-2.5 px-3 rounded-xl font-bold text-[11px] transition-all border border-transparent hover:border-rose-800/50 min-h-[42px]"
               >
                 <LogOut className="w-3.5 h-3.5" />
                 <span>Sign Out</span>
@@ -246,7 +246,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           onLogout && (
             <button
               onClick={onLogout}
-              className="w-full p-2 bg-slate-900 hover:bg-rose-900/80 text-slate-400 hover:text-white rounded-xl flex justify-center transition-all border border-transparent hover:border-rose-800/50"
+              className="w-full p-2.5 bg-slate-900 hover:bg-rose-900/80 text-slate-400 hover:text-white rounded-xl flex justify-center transition-all border border-transparent hover:border-rose-800/50 min-h-[42px]"
               title="Sign Out"
             >
               <LogOut className="w-4 h-4" />
@@ -260,7 +260,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   return (
     <>
       {/* Desktop Sidebar */}
-      <aside className={`hidden md:flex flex-col h-screen sticky top-0 shrink-0 z-40 transition-all duration-300 ${
+      <aside className={`hidden md:flex flex-col h-[100dvh] sticky top-0 shrink-0 z-40 transition-all duration-300 ${
         isCollapsed ? 'w-16' : 'w-64'
       }`}>
         {sidebarContent}
@@ -276,7 +276,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           />
 
           {/* Sliding Drawer */}
-          <div className="relative w-72 max-w-[80vw] h-full shadow-2xl z-10 animate-in slide-in-from-left duration-200">
+          <div className="relative w-[min(20rem,86vw)] h-full max-h-[100dvh] shadow-2xl z-10 animate-in slide-in-from-left duration-200">
             {sidebarContent}
           </div>
         </div>

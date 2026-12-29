@@ -1,4 +1,4 @@
-﻿import React, { useState, useMemo, useRef, useEffect } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { PreOrder, InventoryItem, Product, Customer } from '../types';
 import { calculatePreorderProfit, getProductPricingAndCost, getPreorderCurrentTotal, getPreorderLineUnitPrice } from '../lib/calculations';
 import { PhoneContactAction } from '../components/PhoneContactAction';
@@ -162,7 +162,7 @@ const PreorderItemSearchInput: React.FC<PreorderItemSearchInputProps> = ({
       </div>
 
       {isOpen && filteredCandidates.length > 0 && (
-        <div className="absolute left-0 top-full mt-1 w-[320px] sm:w-[380px] bg-white rounded-2xl shadow-2xl border border-slate-200 z-[100] max-h-72 overflow-y-auto thin-scrollbar divide-y divide-slate-100 animate-in fade-in zoom-in-95">
+        <div className="absolute left-0 top-full mt-1 w-[min(20rem,calc(100vw-3rem))] sm:w-[380px] bg-white rounded-2xl shadow-2xl border border-slate-200 z-[100] max-h-72 overflow-y-auto thin-scrollbar divide-y divide-slate-100 animate-in fade-in zoom-in-95">
           {filteredCandidates.map((c, i) => (
             <div
               key={`${c.id}-${i}`}
@@ -563,8 +563,8 @@ export const PreordersPage: React.FC<PreordersPageProps> = ({
           <div>
             <div class="logo">ByBens <span>Supplements</span></div>
             <div style="font-size:12px; color:#475569; margin-top:4px; font-weight:500; line-height:1.4;">
-              📞 +213 662 269 449 &nbsp;|&nbsp; ✉️ contact@bybens.com<br>
-              📸 Instagram: @BENS.SUPPLEMENTS &nbsp;|&nbsp; 🌐 www.bybens.com
+              ?? +213 662 269 449 &nbsp;|&nbsp; ?? contact@bybens.com<br>
+              ?? Instagram: @BENS.SUPPLEMENTS &nbsp;|&nbsp; ?? www.bybens.com
             </div>
           </div>
           <div class="title">Customer Invoice<br><span style="font-size:11.5px;font-weight:500;text-transform:none;color:#94a3b8;">Pre-order ID: ${p.id}</span></div>
@@ -573,7 +573,7 @@ export const PreordersPage: React.FC<PreordersPageProps> = ({
           <div class="info-block">
             <h3>Billed To</h3>
             <p style="font-size: 17px; font-weight: 700; color:#0f172a; margin-bottom:4px;">${p.customer_name}</p>
-            <p style="font-weight: 500; color: #475569;">📞 ${p.customer_phone}</p>
+            <p style="font-weight: 500; color: #475569;">?? ${p.customer_phone}</p>
           </div>
           <div class="info-block" style="text-align: right;">
             <h3>Invoice Date</h3>
@@ -602,7 +602,7 @@ export const PreordersPage: React.FC<PreordersPageProps> = ({
         </table>
         <div class="footer">
           Thank you for shopping with ByBens!<br>
-          <span style="font-weight:600; color:#475569;">📞 +213 662 269 449 &nbsp;•&nbsp; ✉️ contact@bybens.com &nbsp;•&nbsp; 📸 @BENS.SUPPLEMENTS &nbsp;•&nbsp; 🌐 www.bybens.com</span>
+          <span style="font-weight:600; color:#475569;">?? +213 662 269 449 &nbsp;�&nbsp; ?? contact@bybens.com &nbsp;�&nbsp; ?? @BENS.SUPPLEMENTS &nbsp;�&nbsp; ?? www.bybens.com</span>
         </div>
       </body>
       </html>
@@ -674,8 +674,8 @@ export const PreordersPage: React.FC<PreordersPageProps> = ({
           <div>
             <div class="logo">ByBens <span>Supplements</span></div>
             <div style="font-size:12px; color:#475569; margin-top:4px; font-weight:500; line-height:1.4;">
-              📞 +213 662 269 449 &nbsp;|&nbsp; ✉️ contact@bybens.com<br>
-              📸 Instagram: @BENS.SUPPLEMENTS &nbsp;|&nbsp; 🌐 www.bybens.com
+              ?? +213 662 269 449 &nbsp;|&nbsp; ?? contact@bybens.com<br>
+              ?? Instagram: @BENS.SUPPLEMENTS &nbsp;|&nbsp; ?? www.bybens.com
             </div>
           </div>
           <div class="title">Courier Delivery Slip<br><span style="font-size:11.5px;font-weight:500;text-transform:none;color:#94a3b8;">Pre-order ID: ${p.id}</span></div>
@@ -707,7 +707,7 @@ export const PreordersPage: React.FC<PreordersPageProps> = ({
           <span class="val">${deliveryFeeToCollect.toLocaleString()} DA</span>
         </div>
         <div class="footer" style="margin-top: 40px; text-align: center; font-size: 12px; color: #64748b; border-top: 1px solid #f1f5f9; padding-top: 15px; font-weight: 500;">
-          ByBens Supplements &nbsp;•&nbsp; 📞 +213 662 269 449 &nbsp;•&nbsp; ✉️ contact@bybens.com &nbsp;•&nbsp; 📸 @BENS.SUPPLEMENTS &nbsp;•&nbsp; 🌐 www.bybens.com
+          ByBens Supplements &nbsp;�&nbsp; ?? +213 662 269 449 &nbsp;�&nbsp; ?? contact@bybens.com &nbsp;�&nbsp; ?? @BENS.SUPPLEMENTS &nbsp;�&nbsp; ?? www.bybens.com
         </div>
       </body>
       </html>
@@ -816,12 +816,12 @@ export const PreordersPage: React.FC<PreordersPageProps> = ({
                 <div className="px-4 py-2.5 space-y-1.5 text-xs">
                   <div className="min-w-0">
                     <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Items ({pItems.length})</div>
-                    <div className="text-[11px] text-slate-700 line-clamp-2 break-words">{itemsSummary || '—'}</div>
+                    <div className="text-[11px] text-slate-700 line-clamp-2 break-words">{itemsSummary || '�'}</div>
                   </div>
                   <div className="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200/70 rounded-lg px-2 py-1.5">
                     <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Fulfilled</span>
                     <span className="text-[11px] font-black text-slate-800">
-                      {summary.ordered > 0 ? `${summary.fulfilled}/${summary.ordered}` : '—'}
+                      {summary.ordered > 0 ? `${summary.fulfilled}/${summary.ordered}` : '�'}
                       {summary.collected > 0 && <span className="ml-1.5 text-emerald-700">{summary.collected.toLocaleString()} DA</span>}
                     </span>
                   </div>
@@ -853,8 +853,8 @@ export const PreordersPage: React.FC<PreordersPageProps> = ({
                       </button>
                       {isDropdownOpen && (
                         <div className="absolute right-0 top-full mt-1 w-40 bg-white border border-slate-200 rounded-xl shadow-xl z-50 p-1 text-left text-xs font-bold animate-in fade-in zoom-in-95">
-                          <button onClick={() => { handlePrintCustomerInvoice(p); setOpenDropdownId(null); }} className="w-full text-left px-2.5 py-1.5 text-slate-700 hover:bg-slate-100 rounded-lg">🖨️ Print Invoice</button>
-                          <button onClick={() => { handlePrintCourierSlip(p); setOpenDropdownId(null); }} className="w-full text-left px-2.5 py-1.5 text-slate-700 hover:bg-slate-100 rounded-lg">🧾 Print Slip</button>
+                          <button onClick={() => { handlePrintCustomerInvoice(p); setOpenDropdownId(null); }} className="w-full text-left px-2.5 py-1.5 text-slate-700 hover:bg-slate-100 rounded-lg">??? Print Invoice</button>
+                          <button onClick={() => { handlePrintCourierSlip(p); setOpenDropdownId(null); }} className="w-full text-left px-2.5 py-1.5 text-slate-700 hover:bg-slate-100 rounded-lg">?? Print Slip</button>
                         </div>
                       )}
                     </div>
@@ -868,7 +868,7 @@ export const PreordersPage: React.FC<PreordersPageProps> = ({
 
       {/* Preorders Table */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
-        <div className="overflow-x-auto border border-slate-200/80 rounded-2xl bg-white shadow-xs">
+        <div className="overflow-x-auto thin-scrollbar border border-slate-200/80 rounded-2xl bg-white shadow-xs">
           <table className="w-full text-xs text-left text-slate-700 min-w-[700px]">
             <thead className="bg-slate-50 text-slate-500 font-bold border-b border-slate-200 uppercase tracking-wider text-[11px]">
               <tr>
@@ -918,7 +918,7 @@ export const PreordersPage: React.FC<PreordersPageProps> = ({
                           </div>
                         </div>
                       ) : (
-                        <span className="text-slate-300">—</span>
+                        <span className="text-slate-300">�</span>
                       )}
                     </td>
                     <td className="p-3 font-bold text-slate-900">{getPreorderCurrentTotal(p, preorderItems, inventoryItems).toLocaleString()} DA</td>
@@ -1021,13 +1021,13 @@ export const PreordersPage: React.FC<PreordersPageProps> = ({
         </div>
       </div>
 
-      {/* ── NEW / EDIT PRE-ORDER MODAL ── */}
+      {/* -- NEW / EDIT PRE-ORDER MODAL -- */}
       {isAddEditModalOpen && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-4xl w-full max-h-[85vh] overflow-hidden flex flex-col animate-in fade-in zoom-in-95">
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-end sm:items-center justify-center p-2 sm:p-4">
+          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-4xl w-full max-h-[calc(100dvh-1rem)] sm:max-h-[85vh] overflow-hidden flex flex-col animate-in fade-in zoom-in-95">
             <div className="p-5 border-b border-slate-100 bg-slate-50/50 flex items-center justify-between">
               <h3 className="font-bold text-slate-900 text-base">
-                {editingPreorderId ? `Edit Pre-Order — ${editingPreorderId}` : 'New Pre-Order'}
+                {editingPreorderId ? `Edit Pre-Order � ${editingPreorderId}` : 'New Pre-Order'}
               </h3>
               <button onClick={() => setIsAddEditModalOpen(false)} className="text-slate-400 hover:text-slate-600 p-1 rounded-lg">
                 <X className="w-5 h-5" />
@@ -1039,7 +1039,7 @@ export const PreordersPage: React.FC<PreordersPageProps> = ({
               <div className="relative">
                 <label className="font-bold text-slate-700 flex items-center justify-between mb-1">
                   <span>Select Existing Customer (Public & Private)</span>
-                  <span className="text-[10px] text-slate-400 font-bold">👥 All Clients ({customers.length})</span>
+                  <span className="text-[10px] text-slate-400 font-bold">?? All Clients ({customers.length})</span>
                 </label>
                 <div className="relative">
                   <User className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-3" />
@@ -1103,7 +1103,7 @@ export const PreordersPage: React.FC<PreordersPageProps> = ({
                               </div>
                             </div>
                             <span className="font-bold text-red-700 text-[11px] bg-red-50 px-2 py-0.5 rounded-md border border-red-200">
-                              📞 {c.phone || 'No phone'}
+                              ?? {c.phone || 'No phone'}
                             </span>
                           </div>
                         );
@@ -1182,7 +1182,7 @@ export const PreordersPage: React.FC<PreordersPageProps> = ({
                           itemTypeFilter === t ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'
                         }`}
                       >
-                        {t === 'supplement' ? '💊 Supplements' : t === 'snack' ? '🍫 Snacks & Bars' : '📦 Wholesale'}
+                        {t === 'supplement' ? '?? Supplements' : t === 'snack' ? '?? Snacks & Bars' : '?? Wholesale'}
                         ({inventoryItems.filter(i => (i.type || 'supplement') === t).length})
                       </button>
                     ))}
@@ -1274,7 +1274,7 @@ export const PreordersPage: React.FC<PreordersPageProps> = ({
                                 setItemRows(next);
                               }}
                               className="w-full bg-white border border-slate-200 rounded-lg p-1.5 font-bold text-xs text-right"
-                              title="The price this line was actually sold at — used when fulfilling"
+                              title="The price this line was actually sold at � used when fulfilling"
                             />
                           </div>
 
@@ -1307,7 +1307,7 @@ export const PreordersPage: React.FC<PreordersPageProps> = ({
                               }`}
                             >
                               <Check className="w-3.5 h-3.5" />
-                              <span>{busy ? 'Working…' : 'Fulfill'}</span>
+                              <span>{busy ? 'Working�' : 'Fulfill'}</span>
                             </button>
                             {fulfilledQty > 0 && (
                               <button
@@ -1334,7 +1334,7 @@ export const PreordersPage: React.FC<PreordersPageProps> = ({
                                 className="text-rose-600 hover:text-rose-800 p-1 text-base leading-none"
                                 title="Remove line"
                               >
-                                ×
+                                �
                               </button>
                             )}
                           </div>
@@ -1343,8 +1343,8 @@ export const PreordersPage: React.FC<PreordersPageProps> = ({
                         <div className="flex items-center justify-between gap-2 text-[10px] font-bold">
                           <span className={remainingQty === 0 ? 'text-emerald-700' : 'text-slate-500'}>
                             {fulfilledQty}/{orderedQty} fulfilled
-                            {lineCollected > 0 && ` · ${lineCollected.toLocaleString()} DA collected`}
-                            {remainingQty > 0 && ` · ${remainingQty} left`}
+                            {lineCollected > 0 && ` � ${lineCollected.toLocaleString()} DA collected`}
+                            {remainingQty > 0 && ` � ${remainingQty} left`}
                           </span>
                           <span className="text-slate-700">Line: {(soldPrice * orderedQty).toLocaleString()} DA</span>
                         </div>
@@ -1405,13 +1405,13 @@ export const PreordersPage: React.FC<PreordersPageProps> = ({
         </div>
       )}
 
-      {/* ── PREORDER ITEMS MODAL ── */}
+      {/* -- PREORDER ITEMS MODAL -- */}
       {selectedPreorder && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-xl w-full max-h-[90vh] overflow-hidden flex flex-col animate-in fade-in zoom-in-95">
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-end sm:items-center justify-center p-2 sm:p-4">
+          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-xl w-full max-h-[calc(100dvh-1rem)] sm:max-h-[90vh] overflow-hidden flex flex-col animate-in fade-in zoom-in-95">
             <div className="flex items-center justify-between p-5 border-b border-slate-100 shrink-0">
               <h3 className="font-bold text-slate-900 text-base">
-                Pre-Order Items — {selectedPreorder.customer_name}
+                Pre-Order Items � {selectedPreorder.customer_name}
               </h3>
               <button onClick={() => setSelectedPreorder(null)} className="text-slate-400 hover:text-slate-600 p-1 rounded-lg">
                 <X className="w-5 h-5" />
@@ -1445,8 +1445,8 @@ export const PreordersPage: React.FC<PreordersPageProps> = ({
 
                       return (
                         <tr key={idx}>
-                          <td className="p-2.5 font-bold">{itm.product_name || info.productName || '—'}</td>
-                          <td className="p-2.5">{itm.variant || '—'}</td>
+                          <td className="p-2.5 font-bold">{itm.product_name || info.productName || '�'}</td>
+                          <td className="p-2.5">{itm.variant || '�'}</td>
                           <td className="p-2.5 text-center font-bold">{qty}</td>
                           <td className="p-2.5 text-center font-bold">
                             {lineFulfilledQty(itm) > 0 ? (
@@ -1457,11 +1457,11 @@ export const PreordersPage: React.FC<PreordersPageProps> = ({
                                 )}
                               </span>
                             ) : (
-                              <span className="text-slate-300">—</span>
+                              <span className="text-slate-300">�</span>
                             )}
                           </td>
-                          <td className="p-2.5 text-right">{price ? price.toLocaleString() + ' DA' : '—'}</td>
-                          <td className="p-2.5 text-right font-bold">{lineTotal ? lineTotal.toLocaleString() + ' DA' : '—'}</td>
+                          <td className="p-2.5 text-right">{price ? price.toLocaleString() + ' DA' : '�'}</td>
+                          <td className="p-2.5 text-right font-bold">{lineTotal ? lineTotal.toLocaleString() + ' DA' : '�'}</td>
                         </tr>
                       );
                     })}

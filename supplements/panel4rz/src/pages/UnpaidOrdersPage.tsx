@@ -1,4 +1,4 @@
-﻿import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
 import { Order, InventoryItem, Product } from '../types';
 import { PhoneContactAction } from '../components/PhoneContactAction';
 import { WhatsAppTemplates } from '../lib/whatsapp';
@@ -123,7 +123,7 @@ export const UnpaidOrdersPage: React.FC<UnpaidOrdersPageProps> = ({
         </div>
 
         <div class="debt-box">
-          ⚠️ PAYMENT STATUS: UNPAID / DEBT<br/>
+          ?? PAYMENT STATUS: UNPAID / DEBT<br/>
           BUY NOW, PAY LATER
         </div>
 
@@ -362,7 +362,7 @@ export const UnpaidOrdersPage: React.FC<UnpaidOrdersPageProps> = ({
       </div>
       {/* Unpaid Orders Table */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden hidden md:block">
-        <div className="overflow-x-auto border border-slate-200/80 rounded-2xl bg-white shadow-xs">
+        <div className="overflow-x-auto thin-scrollbar border border-slate-200/80 rounded-2xl bg-white shadow-xs">
           <table className="w-full text-xs text-left text-slate-700 min-w-[700px]">
             <thead className="bg-slate-50 text-slate-500 font-bold border-b border-slate-200 uppercase tracking-wider text-[11px]">
               <tr>
@@ -392,7 +392,7 @@ export const UnpaidOrdersPage: React.FC<UnpaidOrdersPageProps> = ({
                   const phone = order.phone || 'No Phone';
                   const dateStr = order.date || order.created_at ? new Date(order.date || order.created_at || '').toLocaleString('fr-DZ', {
                     day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'
-                  }) : '—';
+                  }) : '�';
                   const itemsCount = (order.items || []).reduce((sum, it: any) => sum + (Number(it.qty) || 1), 0);
 
                   return (
@@ -504,8 +504,8 @@ export const UnpaidOrdersPage: React.FC<UnpaidOrdersPageProps> = ({
         const cName = `${orderToPay.first_name || orderToPay.firstName || ''} ${orderToPay.last_name || orderToPay.lastName || ''}`.trim() || 'Customer';
 
         return (
-          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-md w-full max-h-[90vh] overflow-y-auto p-6 space-y-4 animate-in fade-in zoom-in-95">
+          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-end sm:items-center justify-center p-2 sm:p-4">
+            <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-md w-full max-h-[calc(100dvh-1rem)] sm:max-h-[90vh] overflow-y-auto p-6 space-y-4 animate-in fade-in zoom-in-95">
               <div className="flex items-center gap-3">
                 <div className="p-3 bg-emerald-100 text-emerald-700 rounded-2xl shrink-0">
                   <CheckCircle2 className="w-6 h-6" />
@@ -532,7 +532,7 @@ export const UnpaidOrdersPage: React.FC<UnpaidOrdersPageProps> = ({
               </div>
 
               <div className="bg-emerald-50 p-3 rounded-xl border border-emerald-200 text-[11px] text-emerald-800 font-medium">
-                💡 Marking this order as paid will move it to regular <b>Orders</b> and add <b>{orderToPay.total.toLocaleString()} DA</b> to your Dashboard Total Sales!
+                ?? Marking this order as paid will move it to regular <b>Orders</b> and add <b>{orderToPay.total.toLocaleString()} DA</b> to your Dashboard Total Sales!
               </div>
 
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">

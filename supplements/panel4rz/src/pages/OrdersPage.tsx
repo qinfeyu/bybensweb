@@ -842,7 +842,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
 
       {isAddOrderOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm" onClick={(e) => { if (e.target === e.currentTarget) closeAddOrder(); }}>
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[92vh] overflow-hidden flex flex-col">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[calc(100dvh-1rem)] sm:max-h-[92vh] overflow-hidden flex flex-col">
             <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
               <div>
                 <h2 className="text-lg font-bold text-slate-900">Add New Order</h2>
@@ -1255,7 +1255,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
         </div>
 
         {/* Desktop Table View (shown on screens >= md) */}
-        <div className="hidden md:block overflow-x-auto no-scrollbar pb-2 relative">
+        <div className="hidden md:block overflow-x-auto thin-scrollbar pb-2 relative">
           <table className="w-full text-xs text-left text-slate-700 table-auto">
             <thead className="bg-white/95 backdrop-blur-sm text-slate-500 font-bold border-b border-slate-200 uppercase tracking-wider text-[10px] sticky top-0 z-10 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
               <tr>
@@ -1421,7 +1421,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
 
       {/* Floating Bulk Action Bar for Orders */}
       {selectedOrderIds.length > 0 && (
-        <div className="fixed bottom-24 sm:bottom-6 left-1/2 -translate-x-1/2 z-40 bg-slate-900 text-white px-4 py-3 rounded-2xl shadow-2xl border border-slate-700 flex items-center justify-between gap-3 max-w-lg w-[92vw] animate-in slide-in-from-bottom-4 flex-wrap">
+        <div className="fixed bottom-[calc(5.75rem+env(safe-area-inset-bottom))] md:bottom-6 left-1/2 -translate-x-1/2 z-40 bg-slate-900 text-white px-4 py-3 rounded-2xl shadow-2xl border border-slate-700 flex items-center justify-between gap-3 max-w-lg w-[92vw] animate-in slide-in-from-bottom-4 flex-wrap">
           <span className="text-xs font-black bg-red-600 px-2.5 py-1 rounded-lg shrink-0">
             {selectedOrderIds.length} Selected
           </span>
@@ -1465,8 +1465,8 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
 
       {/* ── ORDER DETAILS MODAL ── */}
       {selectedOrder && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95">
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-end sm:items-center justify-center p-2 sm:p-4">
+          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-2xl w-full max-h-[calc(100dvh-1rem)] sm:max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95">
             <div className="flex items-center justify-between p-4 sm:p-5 border-b border-slate-100 shrink-0 bg-white z-10">
               <h3 className="font-bold text-slate-900 text-base">Order Details — {selectedOrder.id}</h3>
               <button onClick={() => { setSelectedOrder(null); cancelEditingItems(); }} className="text-slate-400 hover:text-slate-600 p-1 rounded-lg">
@@ -1886,12 +1886,12 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
               })()}
 
               {/* Bottom Action Bar: Print Invoice, 3 Ecotrack Carriers & Delete Order */}
-              <div className="flex items-center justify-between gap-3 pt-3 border-t border-slate-100 flex-wrap">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-3 border-t border-slate-100">
                 <button
                   onClick={() => handlePrintInvoice(selectedOrder)}
-                  className="flex-1 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl flex items-center justify-center gap-2 text-xs transition-colors shadow-sm min-w-[200px]"
+                  className="sm:col-span-2 py-3 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl flex items-center justify-center gap-2 text-xs transition-colors shadow-sm min-h-[44px]"
                 >
-                  <Printer className="w-4 h-4 text-red-500" />
+                  <Printer className="w-4 h-4 text-red-500 shrink-0" />
                   <span>Print Customer Invoice / Receipt</span>
                 </button>
 
@@ -1902,12 +1902,12 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                       key={c.slug}
                       onClick={() => handleEcotrackSubmit(selectedOrder, c.slug)}
                       disabled={!!submittingCarrier}
-                      className={`flex-1 py-2.5 ${c.buttonClass} disabled:opacity-50 text-white font-bold rounded-xl flex items-center justify-center gap-2 text-xs transition-colors shadow-sm min-w-[140px]`}
+                      className={`py-3 ${c.buttonClass} disabled:opacity-50 text-white font-bold rounded-xl flex items-center justify-center gap-2 text-xs transition-colors shadow-sm min-h-[44px]`}
                     >
                       {isSendingThis ? (
-                        <Clock className="w-4 h-4 animate-spin" />
+                        <Clock className="w-4 h-4 animate-spin shrink-0" />
                       ) : (
-                        <Truck className="w-4 h-4" />
+                        <Truck className="w-4 h-4 shrink-0" />
                       )}
                       <span>{isSendingThis ? 'Sending...' : `📦 Add to ${c.label}`}</span>
                     </button>
@@ -1922,9 +1922,9 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                       cancelEditingItems();
                     }
                   }}
-                  className="py-2.5 px-4 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold rounded-xl flex items-center justify-center gap-1.5 text-xs transition-colors border border-rose-200 min-w-[140px]"
+                  className="sm:col-span-2 py-3 px-4 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold rounded-xl flex items-center justify-center gap-1.5 text-xs transition-colors border border-rose-200 min-h-[44px]"
                 >
-                  <Trash2 className="w-4 h-4" />
+                  <Trash2 className="w-4 h-4 shrink-0" />
                   <span>Delete Order</span>
                 </button>
               </div>
