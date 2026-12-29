@@ -3612,6 +3612,13 @@ setGiftConfig(config);
                 customers={customers}
                 lastSyncAt={lastSyncAt}
                 onUpdateOrderStatus={handleUpdateOrderStatus}
+                promoCodes={promoCodes}
+                deliveryPrices={deliveryPrices}
+                bundleConfig={bundleConfig}
+                giftConfig={giftConfig}
+                popups={popups}
+                settings={settings}
+                onNavigate={(tab) => setActiveTab(tab)}
               />
             )}
 

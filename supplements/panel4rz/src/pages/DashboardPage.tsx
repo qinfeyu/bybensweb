@@ -1,11 +1,12 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
-import { InventoryItem, Order, PreOrder, Expense, Product, Customer } from '../types';
+import { InventoryItem, Order, PreOrder, Expense, Product, Customer, PromoCode, DeliveryPrice, BundleConfig, Popup, AppSettings, TabType } from '../types';
 import { getAdminAuthHeaders, clearAdminSession, isAdminAuthError } from '../lib/supabase';
 import {
   TrendingUp, ShoppingCart, DollarSign, Warehouse,
   AlertTriangle, CheckCircle, ChevronDown, BarChart2,
   ListOrdered, Users, Package, Zap, ArrowUp, ArrowDown,
-  MapPin, RefreshCw, FileText, Check, Printer, Activity, Clock
+  MapPin, RefreshCw, Check, Printer, Activity, Clock,
+  CreditCard, Tag, Gift, Megaphone, Truck, ArrowRight, Boxes
 } from 'lucide-react';
 
 // ─────────────────────────────────────────────
@@ -22,6 +23,13 @@ interface DashboardPageProps {
   customers?: Customer[];
   lastSyncAt?: number;
   onUpdateOrderStatus?: (orderId: string, status: Order['status']) => void;
+  promoCodes?: PromoCode[];
+  deliveryPrices?: DeliveryPrice[];
+  bundleConfig?: BundleConfig | null;
+  giftConfig?: any | null;
+  popups?: Popup[];
+  settings?: AppSettings;
+  onNavigate?: (tab: TabType) => void;
 }
 
 type Period = 'week' | 'month' | 'all';
@@ -291,6 +299,7 @@ function RevenueBarChart({ orders, preorders, posOrders, monthCount }: { orders:
 export const DashboardPage: React.FC<DashboardPageProps> = ({
   orders, preorders, preorderItems, inventoryItems, products, expenses, eurRate,
   customers = [], lastSyncAt, onUpdateOrderStatus,
+  promoCodes = [], deliveryPrices = [], bundleConfig = null, giftConfig = null, popups = [], onNavigate,
 }) => {
   const [period, setPeriod] = useState<Period>('month');
   const [dashTab, setDashTab] = useState<'orders' | 'financial'>('orders');
@@ -627,6 +636,81 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       .sort((a, b) => (a.days as number) - (b.days as number));
   }, [inventoryItems]);
 
+  // ── Cross-module "everything" overview ──
+  const unpaidOrdersList = useMemo(() => rawAllOrders.filter(o => o.status === 'unpaid'), [rawAllOrders]);
+  const unpaidTotal = useMemo(() => unpaidOrdersList.reduce((s, o) => s + (Number(o.total) || 0), 0), [unpaidOrdersList]);
+
+  const preorderStats = useMemo(() => {
+    const pending = preorders.filter(p => p.status === 'pending').length;
+    const fulfilled = preorders.filter(p => p.status === 'fulfilled').length;
+    const canceled = preorders.filter(p => p.status === 'cancelled').length;
+    const pendingValue = preorders.filter(p => p.status === 'pending').reduce((s, p) => s + (Number(p.total_amount) || 0), 0);
+    const oldestPending = [...preorders].filter(p => p.status === 'pending').sort((a, b) => getDateMs(a) - getDateMs(b))[0] || null;
+    return { pending, fulfilled, canceled, pendingValue, oldestPending };
+  }, [preorders]);
+
+  const promoStats = useMemo(() => {
+    const now = Date.now();
+    const active = promoCodes.filter(p => p.status === 'active').length;
+    const inactive = promoCodes.filter(p => p.status !== 'active').length;
+    const expired = promoCodes.filter(p => {
+      if (!p.expiry) return false;
+      const t = new Date(p.expiry).getTime();
+      return Number.isFinite(t) && t < now;
+    }).length;
+    const totalUses = promoCodes.reduce((s, p) => s + (Number(p.uses) || 0), 0);
+    return { total: promoCodes.length, active, inactive, expired, totalUses };
+  }, [promoCodes]);
+
+  const popupStats = useMemo(() => {
+    const now = Date.now();
+    const active = popups.filter(p => {
+      if (!p.enabled) return false;
+      const start = p.start_at ? new Date(p.start_at).getTime() : NaN;
+      const end = p.end_at ? new Date(p.end_at).getTime() : NaN;
+      if (Number.isFinite(start) && start > now) return false;
+      if (Number.isFinite(end) && end < now) return false;
+      return true;
+    }).length;
+    return { total: popups.length, active, disabled: popups.filter(p => !p.enabled).length };
+  }, [popups]);
+
+  const deliveryStats = useMemo(() => {
+    const total = deliveryPrices.length;
+    const hidden = deliveryPrices.filter(d => d.is_hidden).length;
+    const visible = total - hidden;
+    const missingRates = deliveryPrices.filter(d => (Number(d.home_price) || 0) <= 0 && (Number(d.office_price) || 0) <= 0).length;
+    return { total, visible, hidden, missingRates };
+  }, [deliveryPrices]);
+
+  const giftEnabled = !!(giftConfig && (giftConfig.enabled === true || giftConfig.enabled === 'true'));
+  const bundleConfigured = !!(bundleConfig && (bundleConfig.bundleId || bundleConfig.titleEn || bundleConfig.titleFr || bundleConfig.titleAr));
+  const outOfStockCount = useMemo(() => lowStockAlerts.filter(a => a.stock === 0).length, [lowStockAlerts]);
+  const hiddenProducts = useMemo(() => products.filter(p => p.hidden || p.status !== 'active').length, [products]);
+  const waitingOver48 = useMemo(() => rawAllOrders.filter(o => o.status === 'waiting' && (Date.now() - getDateMs(o)) > 48 * 3600000).length, [rawAllOrders]);
+
+  const recentActivity = useMemo(() => {
+    const items: { id: string; type: 'order' | 'preorder' | 'expense'; title: string; sub: string; amount: number; dateMs: number; status?: string; tab: TabType }[] = [];
+    rawAllOrders.slice(0, 8).forEach(o => {
+      const name = `${o.first_name || o.firstName || ''} ${o.last_name || o.lastName || ''}`.trim() || 'Order';
+      items.push({ id: `o-${o.id}`, type: 'order', title: name, sub: `${(o.items || []).length} item(s)`, amount: Number(o.total) || 0, dateMs: getDateMs(o), status: o.status, tab: 'orders' });
+    });
+    preorders.slice(0, 5).forEach(p => {
+      const name = (p.customer_name || 'Pre-order').trim();
+      const lineItems = preorderItems.filter(x => x.pre_order_id === p.id);
+      const sub = lineItems.length > 0
+        ? lineItems.map((x: any) => x.product_name || x.name).filter(Boolean).join(', ').slice(0, 60)
+        : (p.notes || 'Pre-order');
+      items.push({ id: `p-${p.id}`, type: 'preorder', title: name, sub: sub || 'Pre-order', amount: Number(p.total_amount) || 0, dateMs: getDateMs(p), status: p.status, tab: 'preorders' });
+    });
+    expenses.slice(0, 5).forEach(e => {
+      items.push({ id: `e-${e.id}`, type: 'expense', title: e.description || 'Expense', sub: e.category || (e.currency || 'DZD'), amount: Number(e.amount) || 0, dateMs: getDateMs(e), status: e.currency || 'DZD', tab: 'expenses' });
+    });
+    return items.sort((a, b) => b.dateMs - a.dateMs).slice(0, 10);
+  }, [rawAllOrders, preorders, preorderItems, expenses]);
+
+  const go = (tab: TabType) => { if (onNavigate) onNavigate(tab); };
+
   // ── Pipeline & velocity (7-day revenue + waiting backlog) ──
   const sevenDayRevenue = useMemo(() => {
     const days: { label: string; rev: number }[] = [];
@@ -769,6 +853,178 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           <div>
             <span className="text-slate-400 text-xs font-medium">Waiting Now</span>
             <div className="font-black text-xl leading-tight text-amber-400">{statusCounts.waiting}</div>
+          </div>
+        </div>
+      </div>
+
+      {/* ── Needs Attention / Command Center ── */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-4 sm:p-5">
+        <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
+          <div>
+            <h2 className="text-sm font-extrabold text-slate-900 flex items-center gap-2"><Activity className="w-4 h-4 text-red-600" /> Command Center</h2>
+            <p className="text-[11px] text-slate-500 mt-0.5">Everything that needs your attention across the panel.</p>
+          </div>
+          <div className="text-[10px] font-semibold text-slate-400 bg-slate-50 border border-slate-200 px-2.5 py-1 rounded-lg">Tap a card to open</div>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2.5">
+          {[
+            { label: 'Waiting Orders', value: statusCounts.waiting, sub: waitingOver48 > 0 ? `${waitingOver48} over 48h` : 'Need confirmation', tab: 'orders' as TabType, tone: statusCounts.waiting > 0 ? 'amber' : 'green', icon: <Clock className="w-4 h-4" /> },
+            { label: 'Unpaid / Credit', value: unpaidOrdersList.length, sub: `${fmtNum(unpaidTotal)} DA`, tab: 'unpaid' as TabType, tone: unpaidOrdersList.length > 0 ? 'rose' : 'green', icon: <CreditCard className="w-4 h-4" /> },
+            { label: 'Pre-orders Pending', value: preorderStats.pending, sub: `${fmtNum(preorderStats.pendingValue)} DA pending`, tab: 'preorders' as TabType, tone: preorderStats.pending > 0 ? 'amber' : 'green', icon: <Clock className="w-4 h-4" /> },
+            { label: 'Low / Out Stock', value: lowStockAlerts.length, sub: `${outOfStockCount} out of stock`, tab: 'inventory' as TabType, tone: outOfStockCount > 0 ? 'rose' : lowStockAlerts.length > 0 ? 'amber' : 'green', icon: <AlertTriangle className="w-4 h-4" /> },
+            { label: 'Expiring Soon', value: expiringSoon.length, sub: 'Within 60 days', tab: 'inventory' as TabType, tone: expiringSoon.length > 0 ? 'rose' : 'green', icon: <AlertTriangle className="w-4 h-4" /> },
+            { label: 'Canceled (Week)', value: rawAllOrders.filter(o => isInPeriod(getDateMs(o), 'week') && o.status === 'canceled').length, sub: `${fmtPct(cancelRate)} cancel rate`, tab: 'orders' as TabType, tone: cancelRate > 15 ? 'rose' : cancelRate > 8 ? 'amber' : 'slate', icon: <ArrowDown className="w-4 h-4" /> },
+          ].map((card) => {
+            const tone = card.tone === 'rose'
+              ? 'border-rose-200 bg-rose-50/70 text-rose-700'
+              : card.tone === 'amber'
+              ? 'border-amber-200 bg-amber-50/70 text-amber-700'
+              : card.tone === 'green'
+              ? 'border-emerald-200 bg-emerald-50/70 text-emerald-700'
+              : 'border-slate-200 bg-slate-50/70 text-slate-700';
+            const valueTone = card.tone === 'rose' ? 'text-rose-700' : card.tone === 'amber' ? 'text-amber-700' : card.tone === 'green' ? 'text-emerald-700' : 'text-slate-900';
+            return (
+              <button
+                key={card.label}
+                type="button"
+                onClick={() => go(card.tab)}
+                className={`text-left rounded-2xl border p-3 transition-all hover:shadow-sm hover:-translate-y-0.5 active:scale-[0.99] min-h-[96px] ${tone}`}
+              >
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <span className="text-[10px] font-extrabold uppercase tracking-wider leading-tight">{card.label}</span>
+                  <span className="shrink-0 opacity-80">{card.icon}</span>
+                </div>
+                <div className={`text-2xl font-black leading-none ${valueTone}`}>{card.value}</div>
+                <div className="text-[10px] mt-2 font-semibold opacity-80 leading-snug">{card.sub}</div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* ── Module Overview (everything on the panel) ── */}
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+        <button type="button" onClick={() => go('preorders')} className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm text-left hover:shadow-md transition-all">
+          <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center gap-2"><div className="p-2 rounded-xl bg-violet-50 text-violet-600"><Clock className="w-4 h-4" /></div><span className="text-sm font-bold text-slate-900">Pre-orders</span></div>
+            <ArrowRight className="w-4 h-4 text-slate-300" />
+          </div>
+          <div className="grid grid-cols-2 gap-2 text-[11px]">
+            <div className="bg-amber-50 rounded-xl p-2"><div className="font-black text-amber-700 text-lg leading-none">{preorderStats.pending}</div><div className="text-amber-700/80 font-semibold mt-1">Pending</div></div>
+            <div className="bg-emerald-50 rounded-xl p-2"><div className="font-black text-emerald-700 text-lg leading-none">{preorderStats.fulfilled}</div><div className="text-emerald-700/80 font-semibold mt-1">Fulfilled</div></div>
+          </div>
+          <div className="mt-3 text-[10px] text-slate-500 font-medium">Canceled: {preorderStats.canceled} · Pending value: {fmtNum(preorderStats.pendingValue)} DA</div>
+        </button>
+
+        <button type="button" onClick={() => go('unpaid')} className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm text-left hover:shadow-md transition-all">
+          <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center gap-2"><div className="p-2 rounded-xl bg-rose-50 text-rose-600"><CreditCard className="w-4 h-4" /></div><span className="text-sm font-bold text-slate-900">Unpaid / Credit</span></div>
+            <ArrowRight className="w-4 h-4 text-slate-300" />
+          </div>
+          <div className="text-2xl font-black text-rose-600">{fmtNum(unpaidTotal)} <span className="text-xs font-bold text-slate-400">DA</span></div>
+          <div className="mt-2 text-[11px] text-slate-500 font-medium">{unpaidOrdersList.length} unpaid order{unpaidOrdersList.length === 1 ? '' : 's'} need follow-up.</div>
+          <div className="mt-3 h-2 bg-slate-100 rounded-full overflow-hidden"><div className="h-full bg-rose-500 rounded-full" style={{ width: `${rawAllOrders.length > 0 ? Math.min((unpaidOrdersList.length / rawAllOrders.length) * 100, 100) : 0}%` }} /></div>
+        </button>
+
+        <button type="button" onClick={() => go('inventory')} className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm text-left hover:shadow-md transition-all">
+          <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center gap-2"><div className="p-2 rounded-xl bg-purple-50 text-purple-600"><Boxes className="w-4 h-4" /></div><span className="text-sm font-bold text-slate-900">Inventory Health</span></div>
+            <ArrowRight className="w-4 h-4 text-slate-300" />
+          </div>
+          <div className="grid grid-cols-3 gap-2 text-center">
+            <div className="bg-slate-50 rounded-xl p-2"><div className="text-lg font-black text-slate-900">{inventoryItems.length}</div><div className="text-[9px] font-bold text-slate-500 uppercase">SKUs</div></div>
+            <div className="bg-amber-50 rounded-xl p-2"><div className="text-lg font-black text-amber-700">{lowStockAlerts.length}</div><div className="text-[9px] font-bold text-amber-700/80 uppercase">Low</div></div>
+            <div className="bg-rose-50 rounded-xl p-2"><div className="text-lg font-black text-rose-700">{outOfStockCount}</div><div className="text-[9px] font-bold text-rose-700/80 uppercase">Out</div></div>
+          </div>
+          <div className="mt-3 text-[10px] text-slate-500 font-medium">Expiring soon: {expiringSoon.length} · EU units: {stockEuCount} · DZ units: {stockDzdCount}</div>
+        </button>
+
+        <button type="button" onClick={() => go('products')} className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm text-left hover:shadow-md transition-all">
+          <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center gap-2"><div className="p-2 rounded-xl bg-indigo-50 text-indigo-600"><Package className="w-4 h-4" /></div><span className="text-sm font-bold text-slate-900">Catalog</span></div>
+            <ArrowRight className="w-4 h-4 text-slate-300" />
+          </div>
+          <div className="grid grid-cols-3 gap-2 text-center">
+            <div className="bg-slate-50 rounded-xl p-2"><div className="text-lg font-black text-slate-900">{products.length}</div><div className="text-[9px] font-bold text-slate-500 uppercase">Total</div></div>
+            <div className="bg-emerald-50 rounded-xl p-2"><div className="text-lg font-black text-emerald-700">{activeProducts}</div><div className="text-[9px] font-bold text-emerald-700/80 uppercase">Active</div></div>
+            <div className="bg-slate-100 rounded-xl p-2"><div className="text-lg font-black text-slate-700">{hiddenProducts}</div><div className="text-[9px] font-bold text-slate-500 uppercase">Hidden</div></div>
+          </div>
+          <div className="mt-3 text-[10px] text-slate-500 font-medium">POS sales: {posOrders.length} · Repeat customers: {fmtPct(repeatCustomerRate)}</div>
+        </button>
+      </div>
+
+      {/* ── Storefront / Promo / Delivery / Activity ── */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm space-y-4">
+          <div className="flex items-center justify-between">
+            <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2"><Tag className="w-4 h-4 text-red-600" /> Storefront & Promos</h3>
+            <button type="button" onClick={() => go('promos')} className="text-[10px] font-bold text-slate-400 hover:text-red-600">Open</button>
+          </div>
+          <div className="space-y-2.5">
+            <button type="button" onClick={() => go('promos')} className="w-full flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 hover:bg-slate-100 transition-colors text-left">
+              <div className="flex items-center gap-2 min-w-0"><Tag className="w-4 h-4 text-slate-500 shrink-0" /><div className="min-w-0"><div className="text-xs font-bold text-slate-800">Promo codes</div><div className="text-[10px] text-slate-500">{promoStats.active} active · {promoStats.expired} expired · {promoStats.totalUses} uses</div></div></div>
+              <span className="text-xs font-black text-slate-900">{promoStats.total}</span>
+            </button>
+            <button type="button" onClick={() => go('gift')} className="w-full flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 hover:bg-slate-100 transition-colors text-left">
+              <div className="flex items-center gap-2 min-w-0"><Gift className="w-4 h-4 text-slate-500 shrink-0" /><div className="min-w-0"><div className="text-xs font-bold text-slate-800">Free gift</div><div className="text-[10px] text-slate-500">{giftEnabled ? 'Enabled for storefront' : 'Disabled'}</div></div></div>
+              <span className={`text-[10px] font-bold px-2 py-1 rounded-full ${giftEnabled ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-600'}`}>{giftEnabled ? 'ON' : 'OFF'}</span>
+            </button>
+            <button type="button" onClick={() => go('bundle')} className="w-full flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 hover:bg-slate-100 transition-colors text-left">
+              <div className="flex items-center gap-2 min-w-0"><Package className="w-4 h-4 text-slate-500 shrink-0" /><div className="min-w-0"><div className="text-xs font-bold text-slate-800">Featured bundle</div><div className="text-[10px] text-slate-500">{bundleConfigured ? `Product: ${bundleConfig?.bundleId || 'set'}` : 'Not configured'}</div></div></div>
+              <span className={`text-[10px] font-bold px-2 py-1 rounded-full ${bundleConfigured ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>{bundleConfigured ? 'READY' : 'SETUP'}</span>
+            </button>
+            <button type="button" onClick={() => go('popups')} className="w-full flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 hover:bg-slate-100 transition-colors text-left">
+              <div className="flex items-center gap-2 min-w-0"><Megaphone className="w-4 h-4 text-slate-500 shrink-0" /><div className="min-w-0"><div className="text-xs font-bold text-slate-800">Popups</div><div className="text-[10px] text-slate-500">{popupStats.active} active now · {popupStats.disabled} disabled</div></div></div>
+              <span className="text-xs font-black text-slate-900">{popupStats.total}</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm space-y-4">
+          <div className="flex items-center justify-between">
+            <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2"><Truck className="w-4 h-4 text-red-600" /> Delivery & Ops</h3>
+            <button type="button" onClick={() => go('delivery')} className="text-[10px] font-bold text-slate-400 hover:text-red-600">Open</button>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <div className="bg-slate-50 rounded-xl p-3"><div className="text-xl font-black text-slate-900">{deliveryStats.visible}</div><div className="text-[10px] font-semibold text-slate-500 mt-1">Visible wilayas</div></div>
+            <div className="bg-slate-50 rounded-xl p-3"><div className="text-xl font-black text-slate-900">{deliveryStats.hidden}</div><div className="text-[10px] font-semibold text-slate-500 mt-1">Hidden wilayas</div></div>
+            <div className="bg-amber-50 rounded-xl p-3"><div className="text-xl font-black text-amber-700">{deliveryStats.missingRates}</div><div className="text-[10px] font-semibold text-amber-700/80 mt-1">Missing rates</div></div>
+            <div className="bg-blue-50 rounded-xl p-3"><div className="text-xl font-black text-blue-700">{statusCounts.shipping}</div><div className="text-[10px] font-semibold text-blue-700/80 mt-1">Shipping now</div></div>
+          </div>
+          <div className="space-y-2 text-[11px]">
+            <div className="flex items-center justify-between py-2 border-b border-slate-100"><span className="text-slate-500">Waiting orders</span><span className="font-bold text-slate-900">{statusCounts.waiting}</span></div>
+            <div className="flex items-center justify-between py-2 border-b border-slate-100"><span className="text-slate-500">Confirmed / Shipping</span><span className="font-bold text-slate-900">{statusCounts.confirmed + statusCounts.shipping}</span></div>
+            <div className="flex items-center justify-between py-2 border-b border-slate-100"><span className="text-slate-500">Delivered (all time)</span><span className="font-bold text-emerald-700">{statusCounts.delivered}</span></div>
+            <div className="flex items-center justify-between py-2"><span className="text-slate-500">POS orders</span><span className="font-bold text-slate-900">{posOrders.length}</span></div>
+          </div>
+        </div>
+
+        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm">
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2"><Activity className="w-4 h-4 text-red-600" /> Recent Activity</h3>
+            <span className="text-[10px] text-slate-400 font-medium">Latest updates</span>
+          </div>
+          <div className="space-y-2 max-h-[320px] overflow-y-auto thin-scrollbar pr-1">
+            {recentActivity.length === 0 ? (
+              <div className="text-xs text-slate-400 text-center py-8">No recent activity.</div>
+            ) : recentActivity.map(item => {
+              const tone = item.type === 'expense' ? 'bg-rose-50 text-rose-700' : item.type === 'preorder' ? 'bg-violet-50 text-violet-700' : 'bg-blue-50 text-blue-700';
+              const label = item.type === 'expense' ? 'Expense' : item.type === 'preorder' ? 'Pre-order' : 'Order';
+              const dateStr = item.dateMs ? new Date(item.dateMs).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }) : '—';
+              return (
+                <button key={item.id} type="button" onClick={() => go(item.tab)} className="w-full flex items-center gap-3 p-2.5 rounded-xl hover:bg-slate-50 transition-colors text-left">
+                  <span className={`text-[9px] font-bold px-2 py-1 rounded-full shrink-0 ${tone}`}>{label}</span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-semibold text-slate-800 truncate">{item.title}</div>
+                    <div className="text-[10px] text-slate-400 truncate">{item.sub}{item.status ? ` · ${item.status}` : ''}</div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <div className="text-[11px] font-bold text-slate-900">{fmtNum(item.amount)} {item.type === 'expense' && item.status === 'EUR' ? '€' : 'DA'}</div>
+                    <div className="text-[9px] text-slate-400">{dateStr}</div>
+                  </div>
+                </button>
+              );
+            })}
           </div>
         </div>
       </div>
