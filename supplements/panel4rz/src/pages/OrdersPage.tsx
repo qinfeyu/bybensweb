@@ -52,6 +52,28 @@ export function formatEcotrackProduit(items: any[]): string {
   return `Standard Pack (${totalUnits})`;
 }
 
+export const DELIVERY_CARRIERS = [
+  { slug: 'packers', label: 'Packers', buttonClass: 'bg-orange-600 hover:bg-orange-700' },
+  { slug: 'imir', label: 'Imir', buttonClass: 'bg-sky-600 hover:bg-sky-700' },
+  { slug: 'ghost', label: 'Ghost', buttonClass: 'bg-violet-600 hover:bg-violet-700' },
+] as const;
+
+export function getOrderCarrierInfo(order: Partial<Order> | null): { slug: string; label: string; trackingId: string } | null {
+  if (!order) return null;
+  const slug = String(order.delivery_carrier || '').trim().toLowerCase();
+  const found = DELIVERY_CARRIERS.find(c => c.slug === slug);
+  if (found && order.carrier_tracking_id) {
+    return { slug: found.slug, label: found.label, trackingId: String(order.carrier_tracking_id) };
+  }
+  if (order.packers_tracking_id) {
+    return { slug: 'packers', label: 'Packers', trackingId: String(order.packers_tracking_id) };
+  }
+  if (order.ecotrack_id) {
+    return { slug: 'legacy', label: 'Previous carrier', trackingId: String(order.ecotrack_id) };
+  }
+  return null;
+}
+
 interface OrdersPageProps {
   orders: Order[];
   inventoryItems: InventoryItem[];
@@ -75,6 +97,7 @@ interface OrdersPageProps {
     total: number;
   }) => Promise<void>;
   onLogPayment?: (orderId: string, amount: number, markFullyPaid?: boolean) => Promise<void>;
+  onOrderPatch?: (orderId: string, patch: Partial<Order>) => void;
   showToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
   defaultEurRate: number;
 }
@@ -169,6 +192,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
   onEditOrderItems,
   onAddOrder,
   onLogPayment,
+  onOrderPatch,
   showToast,
   defaultEurRate
 }) => {
@@ -493,13 +517,26 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
     JSON.stringify((selectedOrder.items || []).map(it => ({ k: String(it.productId || it.product_id || it.name), q: Number(it.qty) || 1 })))
     : false;
 
-  const [submittingEcotrack, setSubmittingEcotrack] = useState(false);
+  const [submittingCarrier, setSubmittingCarrier] = useState<string | null>(null);
 
-  const handleEcotrackSubmit = async (order: Order) => {
-    if (submittingEcotrack) return;
-    setSubmittingEcotrack(true);
+  const handleEcotrackSubmit = async (order: Order, carrierSlug: string) => {
+    if (submittingCarrier) return;
+    const carrier = DELIVERY_CARRIERS.find(c => c.slug === carrierSlug);
+    if (!carrier) return;
+
+    const existing = getOrderCarrierInfo(order);
+    if (existing) {
+      const isSameCarrier = existing.slug === carrier.slug;
+      const confirmMsg = isSameCarrier
+        ? `This order is already dispatched to ${existing.label} (tracking ${existing.trackingId}).\n\nSend it to ${carrier.label} again? This creates a NEW parcel at ${carrier.label}.`
+        : `This order is already dispatched to ${existing.label} (tracking ${existing.trackingId}).\n\nSend it to ${carrier.label} instead? Customer tracking will switch to ${carrier.label}.\n\n⚠️ This does NOT cancel the parcel at ${existing.label}. Cancel it manually in ${existing.label}'s dashboard to avoid duplicate delivery / COD collection.`;
+      if (!window.confirm(confirmMsg)) return;
+    }
+
+    setSubmittingCarrier(carrier.slug);
     try {
       const payload = {
+        carrier: carrier.slug,
         nom_client: `${order.first_name || order.firstName || ''} ${order.last_name || order.lastName || ''}`.trim() || 'Client',
         telephone: order.phone || "",
         adresse: order.address || order.commune || "", 
@@ -518,16 +555,26 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
-      const data = await res.json();
-      if (data.success) {
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
         const trackingCode: string = data?.data?.tracking || data?.data?.tracking_id || "";
-        if (trackingCode) {
-          setSelectedOrder(prev => prev && prev.id === order.id ? { ...prev, packers_tracking_id: trackingCode } : prev);
+        if (data.savedToDb === false) {
+          showToast?.(
+            data.warning || `${carrier.label} parcel created (tracking: ${trackingCode || 'unknown'}), but saving to database failed. Run sql/orders_delivery_carrier.sql in Supabase.`,
+            'error'
+          );
+        } else if (trackingCode) {
+          const patch: Partial<Order> = { delivery_carrier: carrier.slug, carrier_tracking_id: trackingCode };
+          if (carrier.slug === 'packers') patch.packers_tracking_id = trackingCode;
+          setSelectedOrder(prev => prev && prev.id === order.id ? { ...prev, ...patch } : prev);
+          onOrderPatch?.(order.id, patch);
+          showToast?.(`Added to ${carrier.label} — tracking ${trackingCode}`, 'success');
+        } else {
+          showToast?.(`Sent to ${carrier.label}, but no tracking number was returned. Check your ${carrier.label} dashboard.`, 'info');
         }
-        showToast?.(trackingCode ? `Added to Packers — tracking ${trackingCode}` : "Successfully added to Packers!", "success");
       } else {
-        let errorMsg = data.error || "Unknown Packers error";
-        if (data.details && typeof data.details === 'object') {
+        let errorMsg = data?.error || `Unknown ${carrier.label} error (HTTP ${res.status})`;
+        if (data?.details && typeof data.details === 'object') {
           const msgs: string[] = [];
           for (const [key, val] of Object.entries(data.details)) {
             if (Array.isArray(val)) {
@@ -537,16 +584,16 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
             }
           }
           if (msgs.length > 0) {
-            errorMsg = `Packers Validation: ${msgs.join(' | ')}`;
+            errorMsg = `${carrier.label} Validation: ${msgs.join(' | ')}`;
           }
         }
-        showToast?.(errorMsg, "error");
-        console.error("Packers error details:", data.details);
+        showToast?.(errorMsg, 'error');
+        console.error(`${carrier.label} error details:`, data?.details);
       }
     } catch (err: any) {
-      showToast?.(`Failed to send to Packers: ${err.message}`, "error");
+      showToast?.(`Failed to send to ${carrier.label}: ${err.message}`, 'error');
     } finally {
-      setSubmittingEcotrack(false);
+      setSubmittingCarrier(null);
     }
   };
 
@@ -1823,7 +1870,22 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                 </div>
               </div>
 
-              {/* Bottom Action Bar: Print Invoice, Packers & Delete Order */}
+              {/* Current carrier / tracking summary */}
+              {(() => {
+                const carrierInfo = getOrderCarrierInfo(selectedOrder);
+                if (!carrierInfo) return null;
+                return (
+                  <div className="flex items-center gap-2 flex-wrap bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-600">
+                    <Truck className="w-3.5 h-3.5 text-slate-500" />
+                    <span>
+                      Dispatched via <strong className="text-slate-900">{carrierInfo.label}</strong> — Tracking:{' '}
+                      <span className="font-mono text-slate-900 select-all">{carrierInfo.trackingId}</span>
+                    </span>
+                  </div>
+                );
+              })()}
+
+              {/* Bottom Action Bar: Print Invoice, 3 Ecotrack Carriers & Delete Order */}
               <div className="flex items-center justify-between gap-3 pt-3 border-t border-slate-100 flex-wrap">
                 <button
                   onClick={() => handlePrintInvoice(selectedOrder)}
@@ -1833,18 +1895,24 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                   <span>Print Customer Invoice / Receipt</span>
                 </button>
 
-                <button
-                  onClick={() => handleEcotrackSubmit(selectedOrder)}
-                  disabled={submittingEcotrack}
-                  className="flex-1 py-2.5 bg-orange-600 hover:bg-orange-700 disabled:opacity-50 text-white font-bold rounded-xl flex items-center justify-center gap-2 text-xs transition-colors shadow-sm min-w-[200px]"
-                >
-                  {submittingEcotrack ? (
-                    <Clock className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <Truck className="w-4 h-4" />
-                  )}
-                  <span>{submittingEcotrack ? 'Sending...' : '📦 Add to Packers'}</span>
-                </button>
+                {DELIVERY_CARRIERS.map((c) => {
+                  const isSendingThis = submittingCarrier === c.slug;
+                  return (
+                    <button
+                      key={c.slug}
+                      onClick={() => handleEcotrackSubmit(selectedOrder, c.slug)}
+                      disabled={!!submittingCarrier}
+                      className={`flex-1 py-2.5 ${c.buttonClass} disabled:opacity-50 text-white font-bold rounded-xl flex items-center justify-center gap-2 text-xs transition-colors shadow-sm min-w-[140px]`}
+                    >
+                      {isSendingThis ? (
+                        <Clock className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Truck className="w-4 h-4" />
+                      )}
+                      <span>{isSendingThis ? 'Sending...' : `📦 Add to ${c.label}`}</span>
+                    </button>
+                  );
+                })}
 
                 <button
                   onClick={() => {

@@ -3710,6 +3710,9 @@ setGiftConfig(config);
                 onEditOrderItems={handleEditOrderItems}
                 onAddOrder={handleAddManualOrder}
                 onLogPayment={handleLogPayment}
+                onOrderPatch={(orderId, patch) =>
+                  setOrders(prev => prev.map(o => o.id === orderId ? { ...o, ...patch } : o))
+                }
                 showToast={showToast}
                 defaultEurRate={eurRate}
               />

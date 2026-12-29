@@ -1,8 +1,6 @@
-﻿const ECOTRACK_API_TOKEN = process.env.ECOTRACK_API_TOKEN || "";
-
-// Packers runs on the Ecotrack platform, so only the tenant host changed; paths and
-// payloads are the same. ECOTRACK_API_URL accepts either the full create-order URL
-// (legacy form) or just the tenant origin.
+﻿// Active carriers all run on the Ecotrack platform, so paths and payloads are
+// identical; only the tenant host and API token differ per company. URL env vars
+// accept either the tenant origin or the full create-order URL.
 function normalizeEcotrackBase(value) {
   let base = String(value || "").trim().replace(/\/+$/, "");
   if (!base) return "";
@@ -11,9 +9,34 @@ function normalizeEcotrackBase(value) {
   return base;
 }
 
-const ECOTRACK_BASE_URL = normalizeEcotrackBase(
-  process.env.ECOTRACK_API_URL || "https://packers.ecotrack.dz/api/v1/create/order",
-);
+const CARRIERS = {
+  packers: {
+    slug: "packers",
+    label: "Packers",
+    token: process.env.ECOTRACK_API_TOKEN || "",
+    baseUrl: normalizeEcotrackBase(process.env.ECOTRACK_API_URL || "https://packers.ecotrack.dz/api/v1/create/order"),
+    tokenEnv: "ECOTRACK_API_TOKEN",
+  },
+  imir: {
+    slug: "imir",
+    label: "Imir",
+    token: process.env.ECOTRACK_IMIR_TOKEN || "",
+    baseUrl: normalizeEcotrackBase(process.env.ECOTRACK_IMIR_URL || "https://imir.ecotrack.dz"),
+    tokenEnv: "ECOTRACK_IMIR_TOKEN",
+  },
+  ghost: {
+    slug: "ghost",
+    label: "Ghost",
+    token: process.env.ECOTRACK_GHOST_TOKEN || "",
+    baseUrl: normalizeEcotrackBase(process.env.ECOTRACK_GHOST_URL || "https://ghostdelivery.ecotrack.dz"),
+    tokenEnv: "ECOTRACK_GHOST_TOKEN",
+  },
+};
+
+function getCarrier(slug) {
+  const key = String(slug || "").trim().toLowerCase();
+  return CARRIERS[key] || null;
+}
 
 // Previous carrier. Only used to look up orders dispatched before the switch, and
 // only when the old token is still configured.
@@ -22,8 +45,7 @@ const ECOTRACK_LEGACY_BASE_URL = normalizeEcotrackBase(
   process.env.ECOTRACK_LEGACY_API_URL || "https://app.ecotrack.dz/api/v1/create/order",
 );
 
-const ecotrackUrl = (path) => `${ECOTRACK_BASE_URL}/${path}`;
-const legacyEcotrackUrl = (path) => `${ECOTRACK_LEGACY_BASE_URL}/${path}`;
+const carrierUrl = (carrier, path) => `${carrier.baseUrl}/${path}`;
 
 const SUPABASE_URL = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
 const SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY || process.env.SUPABASE_ANON_KEY;
@@ -108,9 +130,11 @@ async function handleGet(req, res) {
       return res.status(500).json({ success: false, error: "Database configuration missing." });
     }
 
-    // 1. Fetch order from Supabase. packers_tracking_id is newer than ecotrack_id,
-    // so fall back to narrower select lists if the column has not been added yet.
+    // 1. Fetch order from Supabase. delivery_carrier/carrier_tracking_id are newer
+    // than packers_tracking_id/ecotrack_id, so fall back to narrower select lists
+    // if a migration column has not been added yet.
     const orderSelects = [
+      "id,phone,status,delivery_carrier,carrier_tracking_id,packers_tracking_id,ecotrack_id",
       "id,phone,status,packers_tracking_id,ecotrack_id",
       "id,phone,status,ecotrack_id",
       "id,phone,status",
@@ -132,7 +156,7 @@ async function handleGet(req, res) {
     }
 
     if (!Array.isArray(orders)) {
-      return res.status(500).json({ success: false, error: "Database error. Please ensure the packers_tracking_id column is created." });
+      return res.status(500).json({ success: false, error: "Database error. Please ensure the order tracking columns exist." });
     }
 
     if (orders.length === 0) {
@@ -198,12 +222,39 @@ async function handleGet(req, res) {
       });
     }
 
-    // 3. Resolve the tracking number. New dispatches live in packers_tracking_id;
-    // ecotrack_id holds numbers issued by the previous carrier.
+    // 3. Resolve the tracking number and the carrier that issued it. Multi-carrier
+    // dispatches store delivery_carrier + carrier_tracking_id; older Packers
+    // dispatches live in packers_tracking_id; ecotrack_id holds numbers from the
+    // original legacy carrier.
     const packersTrackingId = order.packers_tracking_id || null;
     const legacyTrackingId = order.ecotrack_id || null;
+    const explicitSlug = order.delivery_carrier ? String(order.delivery_carrier).trim().toLowerCase() : "";
+    const explicitTrackingId = order.carrier_tracking_id || null;
+    const explicitCarrier = explicitSlug ? getCarrier(explicitSlug) : null;
 
-    if (!packersTrackingId && !legacyTrackingId) {
+    let trackingId = null;
+    let trackingToken = "";
+    let trackingBaseUrl = "";
+    let carrierKey = "";
+
+    if (explicitCarrier && explicitTrackingId) {
+      trackingId = explicitTrackingId;
+      trackingToken = explicitCarrier.token;
+      trackingBaseUrl = explicitCarrier.baseUrl;
+      carrierKey = explicitCarrier.slug;
+    } else if (packersTrackingId) {
+      trackingId = packersTrackingId;
+      trackingToken = CARRIERS.packers.token;
+      trackingBaseUrl = CARRIERS.packers.baseUrl;
+      carrierKey = "packers";
+    } else if (legacyTrackingId) {
+      trackingId = legacyTrackingId;
+      trackingToken = ECOTRACK_LEGACY_API_TOKEN;
+      trackingBaseUrl = ECOTRACK_LEGACY_BASE_URL;
+      carrierKey = "legacy";
+    }
+
+    if (!trackingId) {
       return res.status(200).json({
         success: true,
         tracking: null,
@@ -212,26 +263,21 @@ async function handleGet(req, res) {
       });
     }
 
-    // Orders dispatched before the carrier switch only resolve when the old token is
-    // still configured. Otherwise report "processing" rather than an error.
-    const useLegacy = !packersTrackingId;
-    if (useLegacy && !ECOTRACK_LEGACY_API_TOKEN) {
-      return res.status(200).json({
-        success: true,
-        tracking: null,
-        message: "Your order is being processed and has not been dispatched to the delivery company yet.",
-        status: order.status
-      });
-    }
-
-    const trackingId = useLegacy ? legacyTrackingId : packersTrackingId;
-    const trackingToken = useLegacy ? ECOTRACK_LEGACY_API_TOKEN : ECOTRACK_API_TOKEN;
+    // Legacy ids only resolve when the old token is still configured, and a carrier
+    // token removed later shouldn't break customer lookups. Report "processing"
+    // rather than an error (and log server-side so misconfiguration is visible).
     if (!trackingToken) {
-      return res.status(500).json({ success: false, error: "Ecotrack API not configured." });
+      console.warn(`[ecotrack] No API token configured for tracking carrier "${carrierKey}" (order ${orderId}).`);
+      return res.status(200).json({
+        success: true,
+        tracking: null,
+        message: "Your order is being processed and has not been dispatched to the delivery company yet.",
+        status: order.status
+      });
     }
 
-    // 4. Fetch tracking from the carrier
-    const trackingUrl = useLegacy ? legacyEcotrackUrl("get/tracking/info") : ecotrackUrl("get/tracking/info");
+    // 4. Fetch tracking from the carrier that issued this tracking number
+    const trackingUrl = `${trackingBaseUrl}/get/tracking/info`;
     const etRes = await fetch(`${trackingUrl}?tracking=${encodeURIComponent(trackingId)}`, {
       method: "GET",
       headers: {
@@ -258,7 +304,7 @@ async function handleGet(req, res) {
     return res.status(200).json({
       success: true,
       trackingId: trackingId,
-      carrier: useLegacy ? "legacy" : "packers",
+      carrier: carrierKey,
       trackingData: etData
     });
 
@@ -267,9 +313,9 @@ async function handleGet(req, res) {
   }
 }
 
-// Packers shows `produit` as the parcel description. Always use
+// Ecotrack shows `produit` as the parcel description. Always use
 // "Standard Pack (N)" where N is the total number of units in the order.
-async function buildPackersDescription(payload) {
+async function buildOrderDescription(payload) {
   if (payload.reference && SUPABASE_URL && SUPABASE_KEY) {
     try {
       const res = await fetch(
@@ -293,25 +339,37 @@ async function buildPackersDescription(payload) {
     }
   }
   // Fallback for callers already sending the expected format; never forward
-  // arbitrary (potentially 250+ char) product lists to Packers.
+  // arbitrary (potentially 250+ char) product lists to the carrier.
   const desc = String(payload.produit || '').trim();
   return /^Standard Pack \(\d+\)$/.test(desc) ? desc : "Standard Pack";
 }
 
 async function handlePost(req, res) {
   try {
-    const payload = req.body || {};
-    
+    const payload = { ...(req.body || {}) };
+
+    // Resolve target carrier (defaults to Packers for older panel bundles that
+    // don't send `carrier`). Never accept a URL or token from the client.
+    const carrierSlug = String(payload.carrier || "packers").trim().toLowerCase();
+    delete payload.carrier;
+    const carrier = getCarrier(carrierSlug);
+    if (!carrier) {
+      return res.status(400).json({
+        success: false,
+        error: `Unknown delivery carrier "${carrierSlug}". Expected one of: ${Object.keys(CARRIERS).join(", ")}.`,
+      });
+    }
+
     // Validate required fields
     if (!payload.nom_client || !payload.telephone || !payload.adresse || !payload.commune || !payload.code_wilaya || !payload.montant) {
       return res.status(400).json({ success: false, error: "Missing required Ecotrack fields." });
     }
 
-    if (!ECOTRACK_API_TOKEN) {
-      return res.status(500).json({ success: false, error: "ECOTRACK_API_TOKEN is not configured on the server." });
+    if (!carrier.token) {
+      return res.status(500).json({ success: false, error: `${carrier.label} API token is not configured on the server (${carrier.tokenEnv}).` });
     }
 
-    payload.produit = await buildPackersDescription(payload);
+    payload.produit = await buildOrderDescription(payload);
 
     // 1. Auto-sanitize Phone Number
     let cleanPhone = String(payload.telephone).replace(/\s+/g, ''); 
@@ -325,30 +383,33 @@ async function handlePost(req, res) {
 
     const buildFormParams = (p) => {
       const formParams = new URLSearchParams();
-      formParams.append("api_token", ECOTRACK_API_TOKEN);
+      formParams.append("api_token", carrier.token);
       for (const [key, value] of Object.entries(p)) {
         formParams.append(key, value);
       }
       return formParams;
     };
 
-    let response = await fetch(ecotrackUrl("create/order"), {
+    const postCreateOrder = () => fetch(carrierUrl(carrier, "create/order"), {
       method: "POST",
       headers: {
         "Content-Type": "application/x-www-form-urlencoded",
-        "Authorization": `Bearer ${ECOTRACK_API_TOKEN}`
+        "Authorization": `Bearer ${carrier.token}`
       },
       body: buildFormParams(payload)
     });
 
+    let response = await postCreateOrder();
+
     let data = await response.json().catch(() => null);
 
     // 2. Auto-Match Commune if Ecotrack rejects the commune name/wilaya mapping.
+    // Commune names/IDs can differ per carrier tenant, so query THIS carrier.
     const communeError = !response.ok && response.status === 422 && JSON.stringify(data || "").toLowerCase().includes("commune");
     if (communeError) {
       try {
-        const resComm = await fetch(`${ecotrackUrl("get/communes")}?api_token=${ECOTRACK_API_TOKEN}&wilaya_id=${payload.code_wilaya}`, {
-          headers: { "Authorization": `Bearer ${ECOTRACK_API_TOKEN}` }
+        const resComm = await fetch(`${carrierUrl(carrier, "get/communes")}?api_token=${encodeURIComponent(carrier.token)}&wilaya_id=${encodeURIComponent(String(payload.code_wilaya))}`, {
+          headers: { "Authorization": `Bearer ${carrier.token}` }
         });
         const commData = await resComm.json().catch(() => null);
 
@@ -375,17 +436,10 @@ async function handlePost(req, res) {
         // Retry with corrected commune
         if (correctedCommune) {
           payload.commune = correctedCommune;
-          response = await fetch(ecotrackUrl("create/order"), {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/x-www-form-urlencoded",
-              "Authorization": `Bearer ${ECOTRACK_API_TOKEN}`
-            },
-            body: buildFormParams(payload)
-          });
+          response = await postCreateOrder();
           data = await response.json().catch(() => null);
         } else {
-          console.warn("[ecotrack] Commune auto-correction could not find a match", {
+          console.warn(`[ecotrack] Commune auto-correction could not find a match on ${carrier.label}`, {
             commune: payload.commune,
             code_wilaya: payload.code_wilaya,
           });
@@ -398,44 +452,81 @@ async function handlePost(req, res) {
     if (!response.ok) {
       return res.status(400).json({ 
         success: false, 
-        error: `Provider API Error (${response.status}): ${data?.message || data?.error || 'Endpoint not found or invalid payload. Check ECOTRACK_API_URL / ECOTRACK_API_TOKEN.'}`,
+        error: `${carrier.label} API Error (${response.status}): ${data?.message || data?.error || 'Endpoint not found or invalid payload. Check the carrier URL / token env vars.'}`,
         details: data 
       });
     }
 
-    // Save the Packers tracking number to Supabase. Older carriers used ecotrack_id,
-    // which is left untouched so pre-switch orders keep their history.
+    // Save the tracking number + which carrier issued it to Supabase. Existing
+    // columns (packers_tracking_id, ecotrack_id) are preserved so past orders keep
+    // resolving on their original carrier.
     const trackingCode = data?.tracking || data?.tracking_id || "";
     if (!trackingCode) {
-      console.warn("[ecotrack] Order created but no tracking number was returned", {
+      console.warn(`[ecotrack] Order created at ${carrier.label} but no tracking number was returned`, {
         reference: payload.reference,
         response: data,
       });
     }
 
-    if (trackingCode) {
-      if (SUPABASE_URL && SUPABASE_KEY && payload.reference) {
-        await fetch(`${SUPABASE_URL}/rest/v1/orders?id=eq.${encodeURIComponent(payload.reference)}`, {
-          method: "PATCH",
-          headers: {
-            "Content-Type": "application/json",
-            "apikey": SUPABASE_KEY,
-            "Authorization": `Bearer ${SUPABASE_KEY}`
-          },
-          body: JSON.stringify({ packers_tracking_id: trackingCode })
-        }).catch(() => null);
+    let savedToDb = false;
+    let warning = "";
+
+    if (trackingCode && SUPABASE_URL && SUPABASE_KEY && payload.reference) {
+      const orderRowUrl = `${SUPABASE_URL}/rest/v1/orders?id=eq.${encodeURIComponent(String(payload.reference))}`;
+      const patchTracking = async (body) => {
+        try {
+          const r = await fetch(orderRowUrl, {
+            method: "PATCH",
+            headers: {
+              "Content-Type": "application/json",
+              "apikey": SUPABASE_KEY,
+              "Authorization": `Bearer ${SUPABASE_KEY}`,
+              "Prefer": "return=minimal",
+            },
+            body: JSON.stringify(body),
+          });
+          return r.ok;
+        } catch (_) {
+          return false;
+        }
+      };
+
+      const patchBody = carrier.slug === "packers"
+        ? { packers_tracking_id: trackingCode, delivery_carrier: carrier.slug, carrier_tracking_id: trackingCode }
+        : { delivery_carrier: carrier.slug, carrier_tracking_id: trackingCode };
+
+      savedToDb = await patchTracking(patchBody);
+      // Fallback if delivery_carrier/carrier_tracking_id columns haven't been added
+      // yet: still save packers_tracking_id for Packers so customer tracking works.
+      if (!savedToDb && carrier.slug === "packers") {
+        savedToDb = await patchTracking({ packers_tracking_id: trackingCode });
+      }
+
+      if (!savedToDb) {
+        warning = `Parcel created at ${carrier.label} (tracking ${trackingCode}), but saving the tracking number to the database failed. Run sql/orders_delivery_carrier.sql in Supabase. Keep this tracking number: ${trackingCode}`;
+        console.error("[ecotrack] Failed to save tracking number to Supabase", {
+          reference: payload.reference,
+          carrier: carrier.slug,
+          trackingCode,
+        });
       }
     }
 
-    return res.status(200).json({ success: true, data });
+    return res.status(200).json({
+      success: true,
+      savedToDb,
+      ...(warning ? { warning } : {}),
+      data,
+    });
   } catch (err) {
     return res.status(500).json({ success: false, error: err.message || "Failed to submit to Ecotrack" });
   }
 }
 
 async function handlePackersReference(req, res) {
-  if (!ECOTRACK_API_TOKEN) {
-    return res.status(500).json({ success: false, error: "ECOTRACK_API_TOKEN is not configured on the server." });
+  const carrier = getCarrier(req.query.carrier) || CARRIERS.packers;
+  if (!carrier.token) {
+    return res.status(500).json({ success: false, error: `${carrier.label} API token is not configured on the server (${carrier.tokenEnv}).` });
   }
 
   const asArray = (data) => {
@@ -467,7 +558,7 @@ async function handlePackersReference(req, res) {
   const fetchJson = async (url) => {
     const r = await fetch(url, {
       method: "GET",
-      headers: { "Authorization": `Bearer ${ECOTRACK_API_TOKEN}`, "Accept": "application/json" },
+      headers: { "Authorization": `Bearer ${carrier.token}`, "Accept": "application/json" },
     });
     const data = await r.json().catch(() => null);
     return { ok: r.ok, status: r.status, data };
@@ -479,7 +570,7 @@ async function handlePackersReference(req, res) {
     // Mode 1: fetch communes for a single wilaya (fast, one upstream call)
     if (wilayaId) {
       const communesRes = await fetchJson(
-        `${ecotrackUrl("get/communes")}?api_token=${encodeURIComponent(ECOTRACK_API_TOKEN)}&wilaya_id=${encodeURIComponent(wilayaId)}`
+        `${carrierUrl(carrier, "get/communes")}?api_token=${encodeURIComponent(carrier.token)}&wilaya_id=${encodeURIComponent(wilayaId)}`
       );
       if (!communesRes.ok) {
         const status = communesRes.status === 429 ? 429 : 502;
@@ -508,9 +599,9 @@ async function handlePackersReference(req, res) {
     }
 
     // Mode 2: fetch wilayas list only (fast, one upstream call)
-    const wilayasRes = await fetchJson(`${ecotrackUrl("get/wilayas")}?api_token=${encodeURIComponent(ECOTRACK_API_TOKEN)}`);
+    const wilayasRes = await fetchJson(`${carrierUrl(carrier, "get/wilayas")}?api_token=${encodeURIComponent(carrier.token)}`);
     if (!wilayasRes.ok) {
-      return res.status(502).json({ success: false, error: `Failed to fetch wilayas from Packers (${wilayasRes.status}).`, details: wilayasRes.data });
+      return res.status(502).json({ success: false, error: `Failed to fetch wilayas from ${carrier.label} (${wilayasRes.status}).`, details: wilayasRes.data });
     }
 
     const rawWilayas = wilayasRes.data;
@@ -558,7 +649,8 @@ async function handlePackersReference(req, res) {
 
     const payload = {
       success: true,
-      source: ECOTRACK_BASE_URL,
+      carrier: carrier.slug,
+      source: carrier.baseUrl,
       fetchedAt: new Date().toISOString(),
       wilayaCount: Object.keys(result).length,
       communeCount: 0,

@@ -171,6 +171,10 @@ export interface Order {
   ecotrack_id?: string;
   /** Packers tracking number, written by /api/ecotrack after dispatch. */
   packers_tracking_id?: string;
+  /** Active carrier slug for carrier_tracking_id: 'packers' | 'imir' | 'ghost'. */
+  delivery_carrier?: string;
+  /** Tracking number issued by the carrier in delivery_carrier. */
+  carrier_tracking_id?: string;
 }
 
 export interface PreOrderItem {
